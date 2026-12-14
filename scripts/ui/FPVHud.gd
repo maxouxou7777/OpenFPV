@@ -86,7 +86,6 @@ func _connect_signals() -> void:
 		return
 	input_provider.toggle_tuning_requested.connect(toggle_settings_hotkey)
 	input_provider.toggle_hud_requested.connect(toggle_hud_visibility)
-	input_provider.calibration_requested.connect(_on_calibration_requested)
 	input_provider.calibration_finished.connect(_on_calibration_finished)
 
 
@@ -168,8 +167,13 @@ func open_settings_overlay(from_pause: bool = false) -> void:
 func close_settings_overlay() -> void:
 	if not _ui_built:
 		return
-	if input_provider != null and input_provider.calibration_active:
-		input_provider.cancel_calibration()
+	if input_provider != null:
+		if input_provider.calibration_active:
+			input_provider.cancel_calibration()
+		if input_provider.binding_channel >= 0:
+			input_provider.cancel_bind()
+		if input_provider.has_unsaved_changes():
+			input_provider.discard_changes()
 	_settings_root.visible = false
 	if _settings_from_pause:
 		_pause_root.visible = true
@@ -476,7 +480,7 @@ func _build_settings_overlay() -> void:
 	_settings_panel.preset_changed.connect(_on_panel_preset_changed)
 	_settings_panel.tilt_changed.connect(_on_panel_tilt_changed)
 
-	var footer := UiStyle.ui_label("Changes apply live", 14, UiStyle.COL_DIM)
+	var footer := UiStyle.ui_label("Rate, preset and tilt changes apply live · Input mapping uses Save / Discard", 14, UiStyle.COL_DIM)
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(footer)
 
@@ -567,11 +571,6 @@ func _on_panel_tilt_changed(degrees: float) -> void:
 	if quad != null:
 		quad.set_camera_tilt(degrees)
 	FlightSettings.camera_tilt_deg = clampf(degrees, 0.0, 60.0)
-
-
-func _on_calibration_requested() -> void:
-	if _wizard != null:
-		_wizard.open()
 
 
 func _on_calibration_finished(_applied: bool) -> void:

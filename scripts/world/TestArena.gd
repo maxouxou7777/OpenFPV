@@ -46,6 +46,7 @@ func _connect_signals() -> void:
 	input_provider.arm_toggle_requested.connect(_on_arm_toggle_requested)
 	input_provider.reset_requested.connect(_on_reset_requested)
 	input_provider.calibration_state_changed.connect(_on_calibration_state_changed)
+	input_provider.turtle_mode_changed.connect(_on_turtle_mode_changed)
 	hud.drone_preset_changed.connect(_on_drone_preset_changed)
 
 
@@ -85,3 +86,19 @@ func _on_drone_preset_changed(preset_index: int) -> void:
 	FlightSettings.sync_from_quad(quad)
 	_sync_input_hover()
 	input_provider.reset_transient_state()
+
+
+## Simple Turtle Mode action: if the disarmed quad is resting upside-down,
+## stand it back upright without changing the flight model.
+func _on_turtle_mode_changed(active: bool) -> void:
+	if not active or quad == null:
+		return
+	if quad.is_armed():
+		return
+	var up: Vector3 = quad.global_transform.basis.y.normalized()
+	if up.dot(Vector3.UP) > 0.3:
+		return
+	var yaw: float = quad.global_rotation.y
+	quad.global_transform = Transform3D(Basis(Vector3.UP, yaw), quad.global_position + Vector3(0.0, 0.12, 0.0))
+	quad.linear_velocity = Vector3.ZERO
+	quad.angular_velocity = Vector3.ZERO

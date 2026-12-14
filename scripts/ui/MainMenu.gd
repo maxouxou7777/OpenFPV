@@ -31,7 +31,6 @@ func _ready() -> void:
 	# The menu only needs InputProvider's persisted settings and calibration
 	# helpers; disable live flight sampling/hotkeys while on the menu.
 	_input_provider.set_process(false)
-	_input_provider.set_physics_process(false)
 	_input_provider.set_process_input(false)
 	_input_provider.set_process_unhandled_input(false)
 
@@ -113,18 +112,6 @@ func _build_ui() -> void:
 	_about_button.pressed.connect(_on_about_pressed)
 	buttons.add_child(_about_button)
 
-	# Quiet footer note.
-	var footer := UiStyle.make_label("Open-source FPV simulator  ·  240 Hz physics", UiStyle.font_medium(), 15, Color(0.94, 0.97, 0.94, 0.58))
-	footer.name = "FooterLabel"
-	add_child(footer)
-	footer.anchor_left = 0.0
-	footer.anchor_top = 1.0
-	footer.anchor_right = 0.0
-	footer.anchor_bottom = 1.0
-	footer.offset_left = 78.0
-	footer.offset_top = -46.0
-	footer.offset_right = 520.0
-	footer.offset_bottom = -22.0
 
 
 func _make_menu_button(text: String, node_name: String) -> Button:
@@ -209,8 +196,9 @@ func _build_about_overlay() -> void:
 		["W A S D", "Left gimbal (throttle / yaw in Mode 2)"],
 		["Arrow keys", "Right gimbal (pitch / roll in Mode 2)"],
 		["Right mouse + move", "Steer the right stick in keyboard fallback"],
+		["Q / R / T", "Arm / reset / flip over in keyboard fallback"],
 		["H", "Show / hide the OSD"],
-		["C", "Open the axis calibration wizard"],
+		["C", "Auto-detect Sticks"],
 		["Tab", "Open settings during flight"],
 		["Esc", "Pause menu / close overlays"],
 	]
@@ -221,7 +209,7 @@ func _build_about_overlay() -> void:
 		var desc_label := UiStyle.ui_label(entry[1], 16, UiStyle.COL_TEXT)
 		grid.add_child(desc_label)
 
-	var tip := UiStyle.ui_label("No radio? The keyboard + mouse fallback is selected automatically. USB HID radios and gamepads can be calibrated and saved from Settings.", 15, UiStyle.COL_DIM)
+	var tip := UiStyle.ui_label("No radio? The keyboard + mouse fallback is selected automatically. In Settings, choose a USB controller, bind the Throttle/Roll/Pitch/Yaw and switch rows (ARM, Reset, Turtle Mode), then press Save.", 15, UiStyle.COL_DIM)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(tip)
 
@@ -302,7 +290,7 @@ func _build_settings_overlay() -> void:
 	_settings_panel.preset_changed.connect(_on_settings_preset_changed)
 	_settings_panel.tilt_changed.connect(_on_settings_tilt_changed)
 
-	var footer := UiStyle.ui_label("Changes apply immediately. Input calibration is saved automatically.", 14, UiStyle.COL_DIM)
+	var footer := UiStyle.ui_label("Input channel changes are saved explicitly with Save.", 14, UiStyle.COL_DIM)
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(footer)
 
@@ -344,8 +332,13 @@ func _close_about() -> void:
 
 
 func _close_settings() -> void:
-	if _input_provider != null and _input_provider.calibration_active:
-		_input_provider.cancel_calibration()
+	if _input_provider != null:
+		if _input_provider.calibration_active:
+			_input_provider.cancel_calibration()
+		if _input_provider.binding_channel >= 0:
+			_input_provider.cancel_bind()
+		if _input_provider.has_unsaved_changes():
+			_input_provider.discard_changes()
 	if _settings_overlay != null:
 		_settings_overlay.visible = false
 

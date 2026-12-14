@@ -44,20 +44,29 @@ automatically switches to it when no USB controller is connected.
 - Input is clamped to `[-1, 1]`, outputs are target angular velocities in deg/s.
 
 ### Input
-- USB HID radio / gamepad axes with per-gimbal deadzone, inversion and
-  Mode 1 / Mode 2 mapping.
-- Interactive guided axis calibration:
-  - auto-detects which raw axis each physical stick movement uses,
-  - captures positive/negative endpoints and center,
-  - saves the result to `user://openfpv_input.cfg`.
-- Manual HID axis/inversion mapping in the calibration panel.
+- Explicit device selector listing every connected USB controller by name plus
+  **Keyboard + Mouse (Fallback)**.
+- Functional channel-mapping workflow in Settings → Input & Calibration:
+  - **Sticks:** Throttle (`down .. up`), Roll (`left .. right`), Pitch
+    (`back .. forward`), Yaw (`left .. right`).
+  - **Switches / Actions:** ARM, Reset / Respawn, Flip Over / Turtle Mode
+    (`off .. on`).
+  - Every row shows a live calibrated response bar, numeric value, an **Invert**
+    checkbox and a single **Bind / Clear** button that listens for the next moved
+    axis or pressed button/switch.
+  - **Auto-detect Sticks** runs a quick 4-prompt guided sequence (move Throttle
+    up, Roll right, Pitch forward, Yaw right) and detects the moving HID axis,
+    direction/inversion and min/max range automatically.
+  - Changes are tested live on the working copy, then committed explicitly with
+    **Save** or reverted with **Discard**; saved mappings are written to
+    `user://openfpv_input.cfg`. Old 4-gimbal config files migrate automatically.
 - Keyboard + mouse fallback:
-  - WASD controls the left gimbal,
-  - arrow keys control the right gimbal,
+  - WASD controls the left gimbal, arrow keys control the right gimbal,
   - hold **right mouse button** and move the mouse to steer the right stick,
-  - keyboard throttle springs back to the current drone's hover throttle.
+  - keyboard throttle springs back to the current drone's hover throttle,
+  - `Q` arm/disarm, `R` reset, hold `T` for Turtle Mode.
 - Automatic fallback when no joystick is connected; switch manually with the
-  **Input source** button or `F2`.
+  device dropdown or `F2`.
 
 ### Freestyle Field & HUD
 - Natural daytime meadow: textured grass/dirt ground with a winding trail,
@@ -92,8 +101,9 @@ automatically switches to it when no USB controller is connected.
 | Instant reset to launch pad | `R` |
 | Pause menu | `Esc` |
 | Settings (in flight) | `Tab` or pause menu |
-| Axis calibration wizard | `C` or Settings |
-| Switch input source (HID / keyboard) | `F2` or Settings |
+| Auto-detect Sticks | `C` or Settings → Input & Calibration |
+| Turtle Mode (keyboard fallback) | Hold `T` |
+| Switch input source (HID / keyboard) | `F2` or the device dropdown in Settings |
 | Show / hide OSD | `H` |
 | Left gimbal | `W` `A` `S` `D` |
 | Right gimbal | Arrow keys |
@@ -104,18 +114,21 @@ Mode 1: left stick = pitch/yaw, right stick = throttle/roll.
 
 ### Setting up a USB radio
 
-1. Connect the radio/gamepad and select **USB HID** in Settings → Input & Calibration.
-2. Select the correct **Mode 1 / Mode 2** for the transmitter.
-3. Click **Calibrate Axes...** (or press **C**) and follow the 12 guided captures.
-   - Each gimbal gets: full positive direction, full negative direction, center.
-   - The moving raw HID axis is detected automatically; no axis numbers need to
-     be guessed.
-   - A throttle stick has no spring: move it to mid-travel for the center step.
-4. The calibration is saved immediately. Use **Cancel** to discard a run.
+1. Connect the radio/gamepad and choose it by name in **Settings → Input &
+   Calibration → Device** (or keep *Keyboard + Mouse (Fallback)*).
+2. Click **Auto-detect Sticks** (or press **C**) and follow the four prompts:
+   move **Throttle up**, **Roll right**, **Pitch forward**, **Yaw right**.
+   Each detected axis, direction/inversion and min/max range is filled in
+   automatically.
+3. Prefer manual setup? Click **Bind** on any Stick or Switch/Action row and
+   move the axis or press the button/switch you want. Click **Clear** to unbind,
+   or tick **Invert** to flip a channel. The live bar and numeric readout update
+   immediately.
+4. Press **Save** to commit the mapping/inversions (persisted to
+   `user://openfpv_input.cfg`) or **Discard** to revert to the last saved setup.
 
-Manual axis and inversion controls are available before a capture starts. The
-configuration file is `user://openfpv_input.cfg` (on Windows:
-`%APPDATA%\Godot\app_userdata\OpenFPV\openfpv_input.cfg`).
+On Windows the configuration file lives at
+`%APPDATA%\Godot\app_userdata\OpenFPV\openfpv_input.cfg`.
 
 ---
 

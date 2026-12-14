@@ -3,8 +3,14 @@ extends VBoxContainer
 ## Reusable, clean tabbed settings panel shared by the Main Menu overlay and
 ## the in-flight pause menu. Tabs: Input & Calibration, Rates, Drone Presets.
 ##
-## It edits an InputProvider, a BetaflightRates instance and a drone preset /
-## camera tilt pair, emitting signals so the host can apply/save changes.
+## The Input tab is a direct functional channel-mapping workflow:
+##   * device dropdown (all connected USB controllers + keyboard fallback)
+##   * Auto-detect Sticks (4 quick prompts, opens the guided overlay)
+##   * Sticks rows:    Throttle, Roll, Pitch, Yaw
+##   * Actions rows:   ARM, Reset / Respawn, Flip Over / Turtle Mode
+##   * each row has a live calibrated bar, numeric value, Invert checkbox and
+##     one Bind / Clear button listening for the next axis or button/switch
+##   * Save / Discard buttons commit or revert the working draft mapping.
 
 signal rates_changed
 signal preset_changed(preset_index: int)
@@ -31,12 +37,22 @@ var _tab_pages: Array[Control] = []
 var _current_tab: int = TAB_INPUT
 
 # Input tab.
-var _source_button: Button
-var _source_detail_label: Label
-var _source_summary_label: Label
-var _stick_mode_button: Button
-var _deadzone_slider: HSlider
-var _deadzone_value_label: Label
+var _device_option: OptionButton
+var _device_entries: Array[Dictionary] = []
+var _refreshing_device: bool = false
+var _auto_detect_button: Button
+var _feedback_label: Label
+var _feedback_message: String = ""
+var _feedback_color: Color = UiStyle.COL_MUTED
+var _channel_bars: Array[ProgressBar] = []
+var _channel_value_labels: Array[Label] = []
+var _channel_invert_checks: Array[CheckBox] = []
+var _channel_bind_buttons: Array[Button] = []
+var _channel_binding_labels: Array[Label] = []
+var _refreshing_channels: bool = false
+var _unsaved_label: Label
+var _save_button: Button
+var _discard_button: Button
 
 # Rates tab.
 var _rate_type_buttons: Array[Button] = []
@@ -71,8 +87,6 @@ func refresh_all() -> void:
 	if not _built:
 		return
 	_refresh_input_ui()
-	_refresh_stick_mode_ui()
-	_refresh_deadzone_ui()
 	_refresh_rate_fields()
 	_refresh_drone_ui()
 	_show_tab(_current_tab)
@@ -110,7 +124,21 @@ func _connect_provider() -> void:
 	input_provider.stick_mode_changed.connect(_on_stick_mode_changed)
 	input_provider.deadzone_changed.connect(_on_deadzone_changed)
 	input_provider.hardware_changed.connect(_on_hardware_changed)
+	input_provider.calibration_state_changed.connect(_on_calibration_state_changed)
 	input_provider.calibration_finished.connect(_on_calibration_finished)
+	input_provider.channel_config_changed.connect(_on_channel_config_changed)
+	input_provider.binding_state_changed.connect(_on_binding_state_changed)
+
+
+func _process(_delta: float) -> void:
+	if not _built or input_provider == null:
+		return
+	if not is_visible_in_tree():
+		return
+	if input_provider.binding_channel >= 0:
+		input_provider.poll_binding()
+	_update_live_channels()
+	_update_feedback()
 
 
 # ---------------------------------------------------------------------------
@@ -171,86 +199,190 @@ func _build() -> void:
 func _build_input_tab() -> VBoxContainer:
 	var vbox := VBoxContainer.new()
 	vbox.name = "InputTab"
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 6)
 
-	var intro := UiStyle.ui_label("Configure your radio, gamepad or the built-in keyboard + mouse fallback.", 16, UiStyle.COL_MUTED)
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vbox.add_child(intro)
+	# Device selector + global auto-detect action.
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(top_row)
 
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.075, 0.095, 0.105, 0.70), Color(0.86, 0.91, 0.87, 0.14), 1, 4, Vector4(18, 16, 18, 16)))
-	vbox.add_child(panel)
-	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 10)
-	panel.add_child(rows)
+	var device_title := UiStyle.ui_label("Device", 16, UiStyle.COL_TEXT)
+	device_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	device_title.custom_minimum_size = Vector2(70.0, 0.0)
+	top_row.add_child(device_title)
 
-	# Input source.
-	var source_row := HBoxContainer.new()
-	source_row.add_theme_constant_override("separation", 12)
-	rows.add_child(source_row)
-	var source_title := UiStyle.ui_label("Input source", 17, UiStyle.COL_TEXT)
-	source_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	source_row.add_child(source_title)
-	_source_button = Button.new()
-	_source_button.custom_minimum_size = Vector2(230.0, 34.0)
-	_source_button.tooltip_text = "Switch between USB HID / gamepad and the keyboard + mouse fallback (F2)"
-	_source_button.pressed.connect(_on_source_button_pressed)
-	source_row.add_child(_source_button)
+	_device_option = OptionButton.new()
+	_device_option.name = "DeviceSelector"
+	_device_option.focus_mode = Control.FOCUS_NONE
+	_device_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_device_option.custom_minimum_size = Vector2(0.0, 38.0)
+	_device_option.add_theme_font_override("font", UiStyle.font_semi())
+	_device_option.add_theme_font_size_override("font_size", 16)
+	_device_option.tooltip_text = "Choose which USB controller or the keyboard fallback drives the simulator."
+	_device_option.item_selected.connect(_on_device_selected)
+	top_row.add_child(_device_option)
 
-	_source_detail_label = UiStyle.ui_label("", 14, UiStyle.COL_MUTED)
-	_source_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rows.add_child(_source_detail_label)
+	_auto_detect_button = Button.new()
+	_auto_detect_button.name = "AutoDetectButton"
+	_auto_detect_button.text = "Auto-detect Sticks"
+	_auto_detect_button.custom_minimum_size = Vector2(210.0, 38.0)
+	_auto_detect_button.tooltip_text = "Guided 4-step detection: move Throttle up, Roll right, Pitch forward, Yaw right."
+	UiStyle.apply_primary_button(_auto_detect_button)
+	_auto_detect_button.pressed.connect(_on_auto_detect_pressed)
+	top_row.add_child(_auto_detect_button)
 
-	# Stick mode.
-	var mode_row := HBoxContainer.new()
-	mode_row.add_theme_constant_override("separation", 12)
-	rows.add_child(mode_row)
-	var mode_title := UiStyle.ui_label("Stick mode", 17, UiStyle.COL_TEXT)
-	mode_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mode_row.add_child(mode_title)
-	_stick_mode_button = Button.new()
-	_stick_mode_button.custom_minimum_size = Vector2(230.0, 34.0)
-	_stick_mode_button.tooltip_text = "Mode 2: throttle on left stick. Mode 1: throttle on right stick."
-	_stick_mode_button.pressed.connect(_on_stick_mode_button_pressed)
-	mode_row.add_child(_stick_mode_button)
+	_feedback_label = UiStyle.ui_label("", 14, UiStyle.COL_MUTED)
+	_feedback_label.name = "FeedbackLabel"
+	_feedback_label.custom_minimum_size = Vector2(0.0, 18.0)
+	_feedback_label.clip_text = true
+	vbox.add_child(_feedback_label)
 
-	# Deadzone.
-	var dz_head := HBoxContainer.new()
-	rows.add_child(dz_head)
-	var dz_title := UiStyle.ui_label("Stick deadzone", 17, UiStyle.COL_TEXT)
-	dz_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dz_head.add_child(dz_title)
-	_deadzone_value_label = UiStyle.ui_label("0.05", 16, UiStyle.COL_ACCENT_BRIGHT, true)
-	dz_head.add_child(_deadzone_value_label)
+	# Sticks group.
+	var sticks_header := _make_group_header("Sticks")
+	vbox.add_child(sticks_header)
+	for ch in range(0, InputProvider.STICK_CHANNEL_COUNT):
+		vbox.add_child(_build_channel_row(ch))
 
-	_deadzone_slider = HSlider.new()
-	_deadzone_slider.min_value = 0.0
-	_deadzone_slider.max_value = 0.25
-	_deadzone_slider.step = 0.01
-	_deadzone_slider.focus_mode = Control.FOCUS_NONE
-	_deadzone_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deadzone_slider.tooltip_text = "Stick deadzone around center (full deflection still reaches 100%)."
-	_deadzone_slider.value_changed.connect(_on_deadzone_slider_changed)
-	rows.add_child(_deadzone_slider)
+	# Switches / Actions group.
+	var actions_header := _make_group_header("Switches / Actions")
+	vbox.add_child(actions_header)
+	for ch in range(InputProvider.STICK_CHANNEL_COUNT, InputProvider.CHANNEL_COUNT):
+		vbox.add_child(_build_channel_row(ch))
 
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0.0, 2.0)
-	rows.add_child(spacer)
+	# Save / Discard footer.
+	var footer_row := HBoxContainer.new()
+	footer_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(footer_row)
 
-	var calibrate_button := Button.new()
-	calibrate_button.text = "Calibrate Axes..."
-	calibrate_button.custom_minimum_size = Vector2(0.0, 42.0)
-	calibrate_button.tooltip_text = "Open the guided HID axis calibration wizard"
-	UiStyle.apply_primary_button(calibrate_button)
-	calibrate_button.pressed.connect(_on_calibrate_pressed)
-	rows.add_child(calibrate_button)
+	_unsaved_label = UiStyle.ui_label("No unsaved changes", 14, UiStyle.COL_DIM)
+	_unsaved_label.name = "UnsavedLabel"
+	_unsaved_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_unsaved_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	footer_row.add_child(_unsaved_label)
 
-	_source_summary_label = UiStyle.ui_label("", 15, UiStyle.COL_MUTED)
-	_source_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vbox.add_child(_source_summary_label)
+	_discard_button = Button.new()
+	_discard_button.name = "DiscardButton"
+	_discard_button.text = "Discard"
+	_discard_button.custom_minimum_size = Vector2(116.0, 38.0)
+	_discard_button.tooltip_text = "Revert the mapping and inversions to the last saved configuration."
+	UiStyle.apply_rect_button(_discard_button, 17)
+	_discard_button.pressed.connect(_on_discard_pressed)
+	footer_row.add_child(_discard_button)
+
+	_save_button = Button.new()
+	_save_button.name = "SaveButton"
+	_save_button.text = "Save"
+	_save_button.custom_minimum_size = Vector2(126.0, 38.0)
+	_save_button.tooltip_text = "Commit the channel mapping and inversions."
+	UiStyle.apply_primary_button(_save_button)
+	_save_button.pressed.connect(_on_save_pressed)
+	footer_row.add_child(_save_button)
 
 	return vbox
+
+
+func _make_group_header(text: String) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	box.add_child(UiStyle.ui_label(text, 16, UiStyle.COL_ACCENT_BRIGHT, true))
+	var sep := ColorRect.new()
+	sep.color = Color(0.86, 0.91, 0.87, 0.10)
+	sep.custom_minimum_size = Vector2(0.0, 1.0)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(sep)
+	return box
+
+
+func _build_channel_row(channel: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = "ChannelRow%d" % channel
+	row.add_theme_constant_override("separation", 10)
+	row.custom_minimum_size = Vector2(0.0, 38.0)
+
+	# Channel name + endpoint pair.
+	var name_box := VBoxContainer.new()
+	name_box.add_theme_constant_override("separation", -5)
+	name_box.custom_minimum_size = Vector2(214.0, 0.0)
+	name_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(name_box)
+
+	var name_label := UiStyle.ui_label(InputProvider.CHANNEL_NAMES[channel], 16, UiStyle.COL_TEXT, true)
+	name_label.name = "ChannelName%d" % channel
+	name_box.add_child(name_label)
+	var endpoints := UiStyle.ui_label(InputProvider.CHANNEL_ENDPOINTS[channel], 12, UiStyle.COL_DIM)
+	endpoints.name = "ChannelEndpoints%d" % channel
+	name_box.add_child(endpoints)
+
+	# Live calibrated response bar.
+	var bar := ProgressBar.new()
+	bar.name = "ChannelBar%d" % channel
+	bar.show_percentage = false
+	bar.step = 0.001
+	if channel < InputProvider.STICK_CHANNEL_COUNT:
+		bar.min_value = -1.0
+		bar.max_value = 1.0
+		bar.value = 0.0
+	else:
+		bar.min_value = 0.0
+		bar.max_value = 1.0
+		bar.value = 0.0
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.custom_minimum_size = Vector2(160.0, 18.0)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background", UiStyle.make_box(Color(0.10, 0.125, 0.135, 1.0), Color(0.86, 0.91, 0.87, 0.18), 1, 3, Vector4(0, 0, 0, 0)))
+	bar.add_theme_stylebox_override("fill", UiStyle.make_box(Color(0.55, 0.69, 0.58, 1.0), Color(0, 0, 0, 0), 0, 3, Vector4(0, 0, 0, 0)))
+	row.add_child(bar)
+	_channel_bars.append(bar)
+
+	# Live numeric value.
+	var value_label := UiStyle.ui_label("+0.00", 15, UiStyle.COL_ACCENT_BRIGHT, true)
+	value_label.name = "ChannelValue%d" % channel
+	value_label.custom_minimum_size = Vector2(58.0, 0.0)
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(value_label)
+	_channel_value_labels.append(value_label)
+
+	# Invert checkbox.
+	var invert_check := CheckBox.new()
+	invert_check.name = "InvertCheck%d" % channel
+	invert_check.text = "Invert"
+	invert_check.focus_mode = Control.FOCUS_NONE
+	invert_check.custom_minimum_size = Vector2(84.0, 0.0)
+	invert_check.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	invert_check.tooltip_text = "Invert this channel's direction/endpoints (live preview, saved with Save)."
+	invert_check.add_theme_font_override("font", UiStyle.font_semi())
+	invert_check.add_theme_font_size_override("font_size", 14)
+	invert_check.add_theme_color_override("font_color", UiStyle.COL_TEXT)
+	invert_check.add_theme_color_override("font_hover_color", Color.WHITE)
+	invert_check.add_theme_color_override("font_pressed_color", UiStyle.COL_ACCENT_BRIGHT)
+	invert_check.toggled.connect(_on_invert_toggled.bind(channel))
+	row.add_child(invert_check)
+	_channel_invert_checks.append(invert_check)
+
+	# Current binding source.
+	var binding_label := UiStyle.ui_label("Unbound", 13, UiStyle.COL_DIM)
+	binding_label.name = "BindingLabel%d" % channel
+	binding_label.custom_minimum_size = Vector2(76.0, 0.0)
+	binding_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	binding_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(binding_label)
+	_channel_binding_labels.append(binding_label)
+
+	# Single Bind / Clear button.
+	var bind_button := Button.new()
+	bind_button.name = "BindButton%d" % channel
+	bind_button.text = "Bind"
+	bind_button.custom_minimum_size = Vector2(100.0, 32.0)
+	bind_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bind_button.tooltip_text = "Listen for the next moved axis or pressed button/switch; click again to cancel, or click Clear to unbind."
+	UiStyle.apply_small_button(bind_button, 14)
+	bind_button.pressed.connect(_on_bind_pressed.bind(channel))
+	row.add_child(bind_button)
+	_channel_bind_buttons.append(bind_button)
+
+	return row
 
 
 func _build_rates_tab() -> VBoxContainer:
@@ -406,39 +538,128 @@ func _build_drone_tab() -> VBoxContainer:
 
 
 # ---------------------------------------------------------------------------
-# Refresh helpers
+# Input / channel refresh helpers
 # ---------------------------------------------------------------------------
 
 func _refresh_input_ui() -> void:
-	if input_provider == null or _source_button == null:
+	if input_provider == null or _device_option == null:
 		return
-	var hw: bool = input_provider.is_using_hardware()
-	if hw:
-		_source_button.text = "USB HID"
-		_source_detail_label.text = "Connected: %s" % input_provider.get_active_device_name()
-		_source_summary_label.text = "Active source: %s" % input_provider.get_effective_source_summary()
-	else:
-		_source_button.text = "Keyboard + Mouse"
-		if input_provider.has_hardware():
-			_source_detail_label.text = "Fallback selected · %d USB controller(s) available. Click to switch." % input_provider.get_connected_device_count()
+	_refresh_device_options()
+	_refresh_channel_rows()
+	_update_live_channels()
+	_update_feedback()
+
+
+func _refresh_device_options() -> void:
+	if input_provider == null or _device_option == null:
+		return
+	_refreshing_device = true
+	_device_entries = input_provider.get_device_entries()
+	_device_option.clear()
+	var selected_id: int = input_provider.get_selected_device_id()
+	var selected_index: int = 0
+	for i in _device_entries.size():
+		var entry: Dictionary = _device_entries[i]
+		_device_option.add_item(str(entry["name"]), i)
+		if int(entry["id"]) == selected_id:
+			selected_index = i
+	if _device_entries.size() > 0:
+		_device_option.select(selected_index)
+	_refreshing_device = false
+	if _auto_detect_button != null:
+		_auto_detect_button.disabled = not input_provider.has_hardware()
+
+
+func _refresh_channel_rows() -> void:
+	if input_provider == null or _channel_bars.is_empty():
+		return
+	_refreshing_channels = true
+	for ch in InputProvider.CHANNEL_COUNT:
+		var cfg: InputProvider.ChannelConfig = input_provider.get_working_channel(ch)
+		_channel_invert_checks[ch].set_pressed_no_signal(cfg != null and cfg.invert)
+		_channel_bind_buttons[ch].text = _bind_button_text(ch)
+		_channel_binding_labels[ch].text = _binding_text_for(ch)
+	_refreshing_channels = false
+	_update_live_channels()
+
+
+func _update_live_channels() -> void:
+	if input_provider == null or _channel_bars.is_empty():
+		return
+	for ch in InputProvider.CHANNEL_COUNT:
+		var value: float = input_provider.get_channel_live_value(ch)
+		if ch < InputProvider.STICK_CHANNEL_COUNT:
+			_channel_bars[ch].value = clampf(value, -1.0, 1.0)
+			_channel_value_labels[ch].text = "%+.2f" % value
 		else:
-			_source_detail_label.text = "No USB controller detected · keyboard + mouse fallback is active."
-		_source_summary_label.text = "Keyboard fallback: WASD moves the left gimbal, arrow keys move the right gimbal, hold right mouse button to steer the right stick."
+			_channel_bars[ch].value = clampf(value, 0.0, 1.0)
+			_channel_value_labels[ch].text = "%.2f" % value
+		_channel_bind_buttons[ch].text = _bind_button_text(ch)
+		_channel_binding_labels[ch].text = _binding_text_for(ch)
+	if _unsaved_label != null:
+		var dirty: bool = input_provider.has_unsaved_changes()
+		_unsaved_label.text = "Unsaved changes" if dirty else "No unsaved changes"
+		_unsaved_label.add_theme_color_override("font_color", UiStyle.COL_AMBER if dirty else UiStyle.COL_DIM)
 
 
-func _refresh_stick_mode_ui() -> void:
-	if input_provider == null or _stick_mode_button == null:
+func _update_feedback() -> void:
+	if _feedback_label == null or input_provider == null:
 		return
-	var mode: int = input_provider.stick_mode
-	_stick_mode_button.text = "Mode %d" % mode
+	if input_provider.binding_channel >= 0:
+		var channel_name: String = InputProvider.CHANNEL_NAMES[input_provider.binding_channel]
+		_feedback_label.text = "%s: move an axis or press a button / switch..." % channel_name
+		_feedback_label.add_theme_color_override("font_color", UiStyle.COL_ACCENT_BRIGHT)
+	elif not input_provider.binding_error.is_empty():
+		_feedback_label.text = input_provider.binding_error
+		_feedback_label.add_theme_color_override("font_color", UiStyle.COL_RED)
+	else:
+		_feedback_label.text = _feedback_message
+		_feedback_label.add_theme_color_override("font_color", _feedback_color)
 
 
-func _refresh_deadzone_ui() -> void:
-	if input_provider == null or _deadzone_slider == null:
-		return
-	_deadzone_slider.set_value_no_signal(input_provider.deadzone)
-	_deadzone_value_label.text = "%.2f" % input_provider.deadzone
+func _bind_button_text(channel: int) -> String:
+	if input_provider == null:
+		return "Bind"
+	if input_provider.binding_channel == channel:
+		return "Listening..."
+	var cfg: InputProvider.ChannelConfig = input_provider.get_working_channel(channel)
+	if cfg != null and cfg.is_bound():
+		return "Clear"
+	return "Bind"
 
+
+func _binding_text_for(channel: int) -> String:
+	if input_provider == null:
+		return ""
+	if input_provider.is_using_hardware():
+		return input_provider.get_channel_binding_text(channel)
+	# Fixed keyboard + mouse fallback bindings.
+	match channel:
+		InputProvider.Channel.THROTTLE:
+			return "W / S"
+		InputProvider.Channel.ROLL:
+			return "Arrows X"
+		InputProvider.Channel.PITCH:
+			return "Arrows Y"
+		InputProvider.Channel.YAW:
+			return "A / D"
+		InputProvider.Channel.ARM:
+			return "Q"
+		InputProvider.Channel.RESET:
+			return "R"
+		_:
+			return "T"
+
+
+func _set_feedback(text: String, color: Color = UiStyle.COL_MUTED) -> void:
+	_feedback_message = text
+	_feedback_color = color
+	_update_feedback()
+
+
+# ---------------------------------------------------------------------------
+# Rates / Drone refresh helpers
+# ---------------------------------------------------------------------------
 
 func _refresh_rate_fields() -> void:
 	if rates == null or _rate_rows.is_empty():
@@ -579,26 +800,74 @@ func _show_tab(index: int) -> void:
 		_tabs[i].set_pressed_no_signal(i == _current_tab)
 	if _current_tab == TAB_RATES:
 		_refresh_rate_fields()
+	elif _current_tab == TAB_INPUT:
+		_update_live_channels()
 
 
-func _on_source_button_pressed() -> void:
-	if input_provider != null:
-		input_provider.toggle_input_mode()
+func _on_device_selected(index: int) -> void:
+	if _refreshing_device or input_provider == null:
+		return
+	if index < 0 or index >= _device_entries.size():
+		return
+	var entry: Dictionary = _device_entries[index]
+	input_provider.select_device(int(entry["id"]))
+	_feedback_message = "Device selected: %s" % str(entry["name"])
+	_feedback_color = UiStyle.COL_MUTED
+	_refresh_input_ui()
 
 
-func _on_stick_mode_button_pressed() -> void:
-	if input_provider != null:
-		input_provider.toggle_stick_mode()
+func _on_auto_detect_pressed() -> void:
+	if input_provider == null:
+		return
+	if not input_provider.has_hardware():
+		_set_feedback("Connect and select a USB controller first.", UiStyle.COL_AMBER)
+		return
+	_set_feedback("")
+	input_provider.request_calibration()
 
 
-func _on_deadzone_slider_changed(value: float) -> void:
-	if input_provider != null:
-		input_provider.set_deadzone(value)
+func _on_bind_pressed(channel: int) -> void:
+	if input_provider == null:
+		return
+	if input_provider.binding_channel == channel:
+		input_provider.cancel_bind()
+		_set_feedback("")
+		_update_live_channels()
+		return
+	var cfg: InputProvider.ChannelConfig = input_provider.get_working_channel(channel)
+	if cfg != null and cfg.is_bound():
+		input_provider.clear_channel(channel)
+		_set_feedback("%s cleared." % InputProvider.CHANNEL_NAMES[channel], UiStyle.COL_MUTED)
+		_update_live_channels()
+		return
+	_set_feedback("")
+	if input_provider.start_bind(channel):
+		input_provider.poll_binding()
+	_update_live_channels()
 
 
-func _on_calibrate_pressed() -> void:
-	if input_provider != null:
-		input_provider.request_calibration()
+func _on_invert_toggled(pressed: bool, channel: int) -> void:
+	if _refreshing_channels or input_provider == null:
+		return
+	input_provider.set_channel_invert(channel, pressed)
+	_update_live_channels()
+
+
+func _on_save_pressed() -> void:
+	if input_provider == null:
+		return
+	input_provider.save_changes()
+	_set_feedback("Channel mapping saved.", UiStyle.COL_GREEN)
+	_refresh_channel_rows()
+	_update_live_channels()
+
+
+func _on_discard_pressed() -> void:
+	if input_provider == null:
+		return
+	input_provider.discard_changes()
+	_set_feedback("Changes discarded.", UiStyle.COL_MUTED)
+	_refresh_input_ui()
 
 
 func _on_rate_type_pressed(type: int) -> void:
@@ -672,16 +941,32 @@ func _on_input_mode_changed(_effective_mode: int) -> void:
 
 
 func _on_stick_mode_changed(_mode: int) -> void:
-	_refresh_stick_mode_ui()
+	_update_live_channels()
 
 
 func _on_deadzone_changed(_value: float) -> void:
-	_refresh_deadzone_ui()
+	_update_live_channels()
 
 
 func _on_hardware_changed(_connected_count: int) -> void:
 	_refresh_input_ui()
 
 
+func _on_calibration_state_changed() -> void:
+	_refresh_device_options()
+
+
 func _on_calibration_finished(_applied: bool) -> void:
 	_refresh_input_ui()
+
+
+func _on_channel_config_changed() -> void:
+	if not _built:
+		return
+	_refresh_channel_rows()
+
+
+func _on_binding_state_changed() -> void:
+	if not _built:
+		return
+	_refresh_channel_rows()

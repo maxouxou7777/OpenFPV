@@ -54,6 +54,7 @@ func _run() -> void:
 	await _test_hover_and_rates()
 	await _test_reset()
 	await _test_calibration_safety()
+	_test_channel_mapping_workflow()
 	_test_presets()
 	_test_pause_and_settings()
 	_finish()
@@ -93,6 +94,28 @@ func _test_main_menu() -> void:
 	_check("Settings overlay opens", settings_overlay != null and settings_overlay.visible)
 	var panel := settings_overlay.find_child("SettingsPanel", true, false) as SettingsPanel if settings_overlay != null else null
 	_check("Settings panel has Input/Rates/Drone tabs", panel != null and panel.get_node_or_null("TabBar/Tab0") != null and panel.get_node_or_null("TabBar/Tab1") != null and panel.get_node_or_null("TabBar/Tab2") != null)
+	_check("Device selector exists", settings_overlay != null and settings_overlay.find_child("DeviceSelector", true, false) != null)
+	var device_option := settings_overlay.find_child("DeviceSelector", true, false) as OptionButton if settings_overlay != null else null
+	_check("Device list ends with Keyboard + Mouse (Fallback)", device_option != null and device_option.item_count >= 1 and device_option.get_item_text(device_option.item_count - 1) == InputProvider.FALLBACK_DEVICE_NAME)
+	_check("Auto-detect Sticks button exists", settings_overlay != null and settings_overlay.find_child("AutoDetectButton", true, false) != null)
+	var rows_ok: bool = true
+	for ch in InputProvider.CHANNEL_COUNT:
+		var row := settings_overlay.find_child("ChannelRow%d" % ch, true, false) if settings_overlay != null else null
+		var bar := settings_overlay.find_child("ChannelBar%d" % ch, true, false) if settings_overlay != null else null
+		var invert_check := settings_overlay.find_child("InvertCheck%d" % ch, true, false) as CheckBox if settings_overlay != null else null
+		var bind_btn := settings_overlay.find_child("BindButton%d" % ch, true, false) as Button if settings_overlay != null else null
+		var name_label := settings_overlay.find_child("ChannelName%d" % ch, true, false) as Label if settings_overlay != null else null
+		if row == null or bar == null or invert_check == null or bind_btn == null or name_label == null:
+			rows_ok = false
+		elif name_label.text != InputProvider.CHANNEL_NAMES[ch]:
+			rows_ok = false
+		elif invert_check.text != "Invert":
+			rows_ok = false
+		elif not (bind_btn.text == "Bind" or bind_btn.text == "Clear"):
+			rows_ok = false
+	_check("Seven functional channel rows (4 sticks + 3 switches/actions)", rows_ok)
+	_check("Save and Discard buttons exist", settings_overlay != null and settings_overlay.find_child("SaveButton", true, false) != null and settings_overlay.find_child("DiscardButton", true, false) != null)
+	_check("Old raw Axis 0..7 list removed", settings_overlay != null and settings_overlay.find_child("LiveAxesBox", true, false) == null)
 	menu.call("_close_settings")
 	_check("Settings overlay closes", settings_overlay != null and not settings_overlay.visible)
 
@@ -245,12 +268,109 @@ func _test_calibration_safety() -> void:
 	_input.request_calibration()
 	await process_frame
 	await _wait_physics(2)
-	_check("Calibration wizard opens", _input.calibration_active)
+	_check("Auto-detect wizard opens", _input.calibration_active)
+	var wizard := _hud.get_node_or_null("AxisCalibrationWizard") as AxisCalibrationWizard
+	_check("Auto-detect overlay visible", wizard != null and wizard.visible)
 	_check("Calibration auto-disarms", not _quad.is_armed())
 	if _input.calibration_active:
 		_input.cancel_calibration()
 	await process_frame
 	_check("Calibration cancels cleanly", not _input.calibration_active)
+
+
+func _test_channel_mapping_workflow() -> void:
+	# Use the deterministic virtual controller hook so this test does not
+	# depend on physical hardware being attached.
+	_input.debug_virtual_controller = true
+	_input.debug_raw_axes_override_enabled = true
+	_input.debug_raw_buttons_override_enabled = true
+	_input.debug_pressed_buttons = []
+	_input.debug_raw_axes = PackedFloat32Array([0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+	_input.select_device(_input.joy_device_id)
+	_check("Virtual USB device becomes active", _input.is_using_hardware())
+
+	var entries: Array[Dictionary] = _input.get_device_entries()
+	_check("Device list includes fallback entry", entries.size() >= 1 and str(entries[entries.size() - 1]["name"]) == InputProvider.FALLBACK_DEVICE_NAME)
+	_input.select_device(-1)
+	_check("Selecting fallback switches to keyboard + mouse", not _input.is_using_hardware())
+	_input.select_device(_input.joy_device_id)
+	_check("Selecting USB controller switches back", _input.is_using_hardware())
+
+	# Make the active configuration deterministic before testing the draft flow.
+	_input.restore_default_mapping()
+	_input.save_changes()
+
+	# --- 4-step Auto-detect Sticks sequence ---
+	_input.debug_raw_axes = PackedFloat32Array([0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+	_input.begin_calibration()
+	_check("Auto-detect has only 4 prompts", InputProvider.AUTO_DETECT_STEP_COUNT == 4 and InputProvider.AUTO_DETECT_PROMPTS.size() == 4)
+	_check("Prompt 1: Move Throttle up", _input.calibration_active and _input.calibration_prompt == "Move Throttle up")
+	_input.debug_raw_axes[1] = 1.0
+	for i in 5:
+		_input.poll_auto_detect(0.05)
+	_check("Prompt 2: Move Roll right", _input.calibration_prompt == "Move Roll right")
+	_input.debug_raw_axes[2] = 1.0
+	for i in 5:
+		_input.poll_auto_detect(0.05)
+	_check("Prompt 3: Move Pitch forward", _input.calibration_prompt == "Move Pitch forward")
+	_input.debug_raw_axes[3] = 1.0
+	for i in 5:
+		_input.poll_auto_detect(0.05)
+	_check("Prompt 4: Move Yaw right", _input.calibration_prompt == "Move Yaw right")
+	_input.debug_raw_axes[0] = 1.0
+	for i in 5:
+		_input.poll_auto_detect(0.05)
+	_check("Auto-detect completes after 4 moves", not _input.calibration_active)
+
+	var throttle_cfg: InputProvider.ChannelConfig = _input.get_working_channel(InputProvider.Channel.THROTTLE)
+	var roll_cfg: InputProvider.ChannelConfig = _input.get_working_channel(InputProvider.Channel.ROLL)
+	var pitch_cfg: InputProvider.ChannelConfig = _input.get_working_channel(InputProvider.Channel.PITCH)
+	var yaw_cfg: InputProvider.ChannelConfig = _input.get_working_channel(InputProvider.Channel.YAW)
+	_check("Auto-detect mapped axes", throttle_cfg.axis == 1 and roll_cfg.axis == 2 and pitch_cfg.axis == 3 and yaw_cfg.axis == 0)
+	_check("Auto-detect inferred inversion", not throttle_cfg.invert and not roll_cfg.invert and not pitch_cfg.invert and not yaw_cfg.invert)
+	_check("Auto-detect captured min/max range", is_equal_approx(throttle_cfg.raw_min, -1.0) and is_equal_approx(throttle_cfg.raw_max, 1.0) and is_equal_approx(roll_cfg.raw_min, -1.0) and is_equal_approx(roll_cfg.raw_max, 1.0))
+	_check("Auto-detect edits are not committed until Save", _input.has_unsaved_changes())
+
+	# Live inversion preview before committing.
+	_input.set_channel_invert(InputProvider.Channel.ROLL, true)
+	_input.debug_raw_axes[2] = 1.0
+	_check("Inverted live bar flips before Save", _input.get_channel_live_value(InputProvider.Channel.ROLL) < -0.5)
+	_check("Active config unchanged before Save", not _input.get_active_channel(InputProvider.Channel.ROLL).invert)
+	_input.discard_changes()
+	_check("Discard reverts working mapping", not _input.get_working_channel(InputProvider.Channel.ROLL).invert and not _input.has_unsaved_changes())
+
+	# --- Bind workflow for a stick axis + button/switch action ---
+	_input.debug_raw_axes = PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+	_check("Bind starts listening", _input.start_bind(InputProvider.Channel.ROLL) and _input.binding_channel == InputProvider.Channel.ROLL)
+	_input.debug_raw_axes[5] = 0.8
+	_input.poll_binding()
+	_check("Bind detects moved axis", _input.binding_channel == -1 and _input.get_working_channel(InputProvider.Channel.ROLL).binding_type == InputProvider.BindingType.AXIS and _input.get_working_channel(InputProvider.Channel.ROLL).axis == 5 and not _input.get_working_channel(InputProvider.Channel.ROLL).invert)
+	_check("Bind edits do not change active config before Save", _input.get_active_channel(InputProvider.Channel.ROLL).axis != 5)
+
+	_input.debug_raw_buttons_override_enabled = true
+	_input.debug_pressed_buttons = []
+	_check("Action bind starts listening", _input.start_bind(InputProvider.Channel.ARM) and _input.binding_channel == InputProvider.Channel.ARM)
+	_input.debug_pressed_buttons = [7]
+	_input.poll_binding()
+	_input.debug_pressed_buttons = []
+	_check("Bind detects pressed button/switch", _input.binding_channel == -1 and _input.get_working_channel(InputProvider.Channel.ARM).binding_type == InputProvider.BindingType.BUTTON and _input.get_working_channel(InputProvider.Channel.ARM).button == 7)
+
+	_input.save_changes()
+	_check("Save commits working mapping", not _input.has_unsaved_changes() and _input.get_active_channel(InputProvider.Channel.ROLL).axis == 5 and _input.get_active_channel(InputProvider.Channel.ARM).button == 7)
+	_check("Live action bar responds off/on", is_zero_approx(_input.get_channel_live_value(InputProvider.Channel.ARM)))
+	_input.debug_pressed_buttons = [7]
+	_check("Live action bar shows on when pressed", is_equal_approx(_input.get_channel_live_value(InputProvider.Channel.ARM), 1.0))
+	_input.debug_pressed_buttons = []
+
+	_input.clear_channel(InputProvider.Channel.ARM)
+	_check("Clear unbinds working channel", _input.get_working_channel(InputProvider.Channel.ARM).binding_type == InputProvider.BindingType.NONE)
+	_input.discard_changes()
+	_check("Discard restores bound action", _input.get_working_channel(InputProvider.Channel.ARM).binding_type == InputProvider.BindingType.BUTTON)
+
+	_input.debug_virtual_controller = false
+	_input.debug_raw_axes_override_enabled = false
+	_input.debug_raw_buttons_override_enabled = false
+	_input.debug_pressed_buttons.clear()
 
 
 func _test_presets() -> void:
