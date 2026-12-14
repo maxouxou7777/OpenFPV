@@ -1,3 +1,17 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+
+# Exported builds and local editor data
+/build/
+export.cfg
+export_presets.cfg
+*.translation
+
+# Symbol / source maps
+*.sym
+*.map
+
+# OS noise
+.DS_Store
+Thumbs.db
