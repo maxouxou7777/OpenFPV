@@ -1,24 +1,22 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/TestArena.gd" id="1_arena"]
 [ext_resource type="Script" path="res://scripts/input/InputProvider.gd" id="2_input"]
 [ext_resource type="Script" path="res://scripts/physics/QuadPhysics.gd" id="3_quad"]
-[ext_resource type="Script" path="res://scripts/world/PassThroughGate.gd" id="4_gate"]
 [ext_resource type="Script" path="res://scripts/world/ArenaDecor.gd" id="5_decor"]
 [ext_resource type="Script" path="res://scripts/ui/FPVHud.gd" id="6_hud"]
-[ext_resource type="Texture2D" path="res://assets/textures/grid_ground.png" id="7_grid"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMaterial_day"]
-sky_top_color = Color(0.075, 0.24, 0.55, 1)
-sky_horizon_color = Color(0.67, 0.81, 0.94, 1)
-sky_curve = 0.12
+sky_top_color = Color(0.26, 0.48, 0.74, 1)
+sky_horizon_color = Color(0.76, 0.85, 0.90, 1)
+sky_curve = 0.11
 sky_energy_multiplier = 1.0
-ground_bottom_color = Color(0.025, 0.045, 0.075, 1)
-ground_horizon_color = Color(0.58, 0.72, 0.86, 1)
-ground_curve = 0.02
+ground_bottom_color = Color(0.20, 0.27, 0.19, 1)
+ground_horizon_color = Color(0.69, 0.77, 0.75, 1)
+ground_curve = 0.04
 ground_energy_multiplier = 1.0
-sun_angle_max = 24.0
-sun_curve = 0.08
+sun_angle_max = 20.0
+sun_curve = 0.07
 
 [sub_resource type="Sky" id="Sky_main"]
 sky_material = SubResource("SkyMaterial_day")
@@ -28,48 +26,34 @@ radiance_size = 3
 background_mode = 2
 sky = SubResource("Sky_main")
 ambient_light_source = 3
-ambient_light_energy = 0.75
+ambient_light_energy = 0.9
 reflected_light_source = 2
-tonemap_mode = 3
-tonemap_exposure = 1.0
-tonemap_white = 6.0
+tonemap_mode = 2
+tonemap_exposure = 1.02
 ssao_enabled = true
-ssao_radius = 1.2
-ssao_intensity = 0.75
+ssao_radius = 1.4
+ssao_intensity = 0.7
 ssao_power = 1.4
 ssao_detail = 0.5
-ssao_light_affect = 0.15
-glow_enabled = true
-glow_intensity = 0.55
-glow_strength = 1.0
-glow_bloom = 0.03
-glow_hdr_threshold = 0.95
+ssao_light_affect = 0.12
+glow_enabled = false
 fog_enabled = true
-fog_light_color = Color(0.55, 0.71, 0.86, 1)
-fog_light_energy = 0.55
-fog_sun_scatter = 0.15
-fog_density = 0.0018
-fog_aerial_perspective = 0.28
-fog_sky_affect = 0.35
+fog_light_color = Color(0.72, 0.82, 0.88, 1)
+fog_light_energy = 0.4
+fog_sun_scatter = 0.12
+fog_density = 0.0014
+fog_aerial_perspective = 0.32
+fog_sky_affect = 0.22
 adjustment_enabled = true
-adjustment_brightness = 1.01
+adjustment_brightness = 1.02
 adjustment_contrast = 1.04
-adjustment_saturation = 1.04
-
-[sub_resource type="StandardMaterial3D" id="GroundMaterial_grid"]
-albedo_texture = ExtResource("7_grid")
-albedo_color = Color(0.94, 0.98, 1, 1)
-metallic = 0.05
-roughness = 0.82
-texture_filter = 5
-uv1_scale = Vector3(60, 60, 1)
+adjustment_saturation = 1.05
 
 [sub_resource type="PlaneMesh" id="GroundMesh_plane"]
-material = SubResource("GroundMaterial_grid")
-size = Vector2(240, 240)
+size = Vector2(260, 260)
 
 [sub_resource type="BoxShape3D" id="GroundShape_box"]
-size = Vector3(240, 1, 240)
+size = Vector3(260, 1, 260)
 
 [sub_resource type="SphereShape3D" id="QuadShape_sphere"]
 radius = 0.16
@@ -82,8 +66,8 @@ environment = SubResource("Environment_main")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
 rotation = Vector3(-0.907571, -0.610865, 0)
-light_color = Color(1, 0.95, 0.86, 1)
-light_energy = 1.35
+light_color = Color(1, 0.95, 0.87, 1)
+light_energy = 1.4
 shadow_enabled = true
 directional_shadow_mode = 2
 directional_shadow_max_distance = 180.0
@@ -108,52 +92,6 @@ shape = SubResource("GroundShape_box")
 [node name="Decor" type="Node3D" parent="."]
 script = ExtResource("5_decor")
 pad_position = Vector3(0, 0, 26)
-
-[node name="Gates" type="Node3D" parent="."]
-
-[node name="Gate1" type="Area3D" parent="Gates"]
-position = Vector3(0, 2.1, 10)
-collision_layer = 4
-collision_mask = 2
-script = ExtResource("4_gate")
-gate_number = 1
-frame_color = Color(0.1, 0.85, 1, 1)
-
-[node name="Gate2" type="Area3D" parent="Gates"]
-position = Vector3(-16, 3.2, -6)
-rotation = Vector3(0, 0.837758, 0)
-collision_layer = 4
-collision_mask = 2
-script = ExtResource("4_gate")
-gate_number = 2
-frame_color = Color(1, 0.6, 0.18, 1)
-
-[node name="Gate3" type="Area3D" parent="Gates"]
-position = Vector3(-5, 2.3, -28)
-rotation = Vector3(0, -0.436332, 0)
-collision_layer = 4
-collision_mask = 2
-script = ExtResource("4_gate")
-gate_number = 3
-frame_color = Color(1, 0.28, 0.62, 1)
-
-[node name="Gate4" type="Area3D" parent="Gates"]
-position = Vector3(12, 3.8, -20)
-rotation = Vector3(0, -1.884956, 0)
-collision_layer = 4
-collision_mask = 2
-script = ExtResource("4_gate")
-gate_number = 4
-frame_color = Color(0.55, 1, 0.28, 1)
-
-[node name="Gate5" type="Area3D" parent="Gates"]
-position = Vector3(13, 2.4, 0)
-rotation = Vector3(0, 3.054326, 0)
-collision_layer = 4
-collision_mask = 2
-script = ExtResource("4_gate")
-gate_number = 5
-frame_color = Color(0.65, 0.48, 1, 1)
 
 [node name="SpawnPoint" type="Marker3D" parent="."]
 position = Vector3(0, 0.02, 26)

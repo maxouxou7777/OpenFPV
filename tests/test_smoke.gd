@@ -1,11 +1,13 @@
 extends SceneTree
-## Headless integration smoke test for the whole test arena.
-## Covers scene loading, HUD creation, hover/motor physics, rate response,
-## reset, ordered gate checkpoints, lap completion and calibration safety.
+## Headless integration smoke test for OpenFPV.
+## Covers the Main Menu (3D preview, buttons, overlays), the natural freestyle
+## field, the stripped white OSD + pause menu, hover/motor physics, rate
+## response, reset, calibration safety and drone presets.
 ##
 ## Run with:
 ##   godot --headless --path . --script res://tests/test_smoke.gd
 
+const MENU_PATH := "res://scenes/MainMenu.tscn"
 const SCENE_PATH := "res://scenes/TestArena.tscn"
 
 var _failures: int = 0
@@ -15,7 +17,6 @@ var _scene: Node
 var _input: InputProvider
 var _quad: QuadPhysics
 var _hud: FPVHud
-var _gates: Array[PassThroughGate] = []
 
 
 func _initialize() -> void:
@@ -24,6 +25,9 @@ func _initialize() -> void:
 
 func _run() -> void:
 	print("=== OpenFPV smoke test ===")
+	_check("Main scene is MainMenu.tscn", str(ProjectSettings.get_setting("application/run/main_scene")) == MENU_PATH)
+	await _test_main_menu()
+
 	var packed: PackedScene = load(SCENE_PATH)
 	_check("TestArena.tscn loads", packed != null)
 	if packed == null:
@@ -45,23 +49,107 @@ func _run() -> void:
 		_finish()
 		return
 
-	_collect_gates()
-	_check("Exactly 5 gates", _gates.size() == 5)
-	_check("HUD built", _hud._ui_built)
-	_check("Quad rates object ready", _quad.rates != null)
-
+	_test_field_and_hud()
 	_test_input_mapping()
 	await _test_hover_and_rates()
 	await _test_reset()
-	await _test_gates_and_lap()
 	await _test_calibration_safety()
 	_test_presets()
-
+	_test_pause_and_settings()
 	_finish()
 
 
 # ---------------------------------------------------------------------------
-# Tests
+# Main Menu
+# ---------------------------------------------------------------------------
+
+func _test_main_menu() -> void:
+	var packed: PackedScene = load(MENU_PATH)
+	_check("MainMenu.tscn loads", packed != null)
+	if packed == null:
+		return
+	var menu: Node = packed.instantiate()
+	root.add_child(menu)
+	await process_frame
+	await process_frame
+
+	_check("Main menu UI built", bool(menu.get("_ui_built")))
+	_check("Fly button exists", menu.find_child("FlyButton", true, false) != null)
+	_check("Settings button exists", menu.find_child("SettingsButton", true, false) != null)
+	_check("About button exists", menu.find_child("AboutButton", true, false) != null)
+
+	var bg := menu.get_node_or_null("Background") as ColorRect
+	_check("Menu uses gradient background shader", bg != null and bg.material is ShaderMaterial)
+
+	var sv := menu.get_node_or_null("PreviewContainer/SubViewport") as SubViewport
+	_check("Quad preview SubViewport is transparent", sv != null and sv.transparent_bg)
+	var qp := menu.get_node_or_null("PreviewContainer/SubViewport/QuadPreview")
+	_check("Quad preview builds 3D model", qp != null and qp.get_node_or_null("QuadModel") != null)
+
+	# Settings overlay with three tabs.
+	menu.call("_on_settings_pressed")
+	await process_frame
+	var settings_overlay := menu.get_node_or_null("SettingsOverlay") as Control
+	_check("Settings overlay opens", settings_overlay != null and settings_overlay.visible)
+	var panel := settings_overlay.find_child("SettingsPanel", true, false) as SettingsPanel if settings_overlay != null else null
+	_check("Settings panel has Input/Rates/Drone tabs", panel != null and panel.get_node_or_null("TabBar/Tab0") != null and panel.get_node_or_null("TabBar/Tab1") != null and panel.get_node_or_null("TabBar/Tab2") != null)
+	menu.call("_close_settings")
+	_check("Settings overlay closes", settings_overlay != null and not settings_overlay.visible)
+
+	# About overlay.
+	menu.call("_on_about_pressed")
+	await process_frame
+	var about_overlay := menu.get_node_or_null("AboutOverlay") as Control
+	_check("About overlay opens", about_overlay != null and about_overlay.visible)
+	menu.call("_close_about")
+	_check("About overlay closes", about_overlay != null and not about_overlay.visible)
+
+	menu.queue_free()
+	await process_frame
+	await process_frame
+
+
+# ---------------------------------------------------------------------------
+# Field & HUD
+# ---------------------------------------------------------------------------
+
+func _test_field_and_hud() -> void:
+	_check("HUD built", _hud._ui_built)
+	_check("Race gates removed", _scene.get_node_or_null("Gates") == null and get_nodes_in_group("fpv_gates").is_empty())
+	_check("No lap race logic on TestArena", not _scene.has_method("is_lap_running") and not _scene.has_method("_on_gate_passed"))
+	_check("Natural obstacles built", get_nodes_in_group(ArenaDecor.OBSTACLE_GROUP).size() >= 10)
+	var ground_mesh := _scene.get_node_or_null("Ground/GroundMesh") as MeshInstance3D
+	_check("Ground uses grass/dirt meadow material", ground_mesh != null and ground_mesh.material_override is ShaderMaterial)
+	var decor := _scene.get_node_or_null("Decor")
+	_check("Shed and launch pad exist", decor != null and decor.get_node_or_null("LaunchPad") != null and decor.get_node_or_null("MetalShed") != null)
+	var env := _scene.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	_check("Natural sky environment present", env != null and env.environment != null and env.environment.sky != null and not env.environment.glow_enabled)
+
+	_check("Onboarding modal removed", _hud.get("_onboarding") == null)
+	_check("Lap timer/panel removed", _hud.get("_lap_time_label") == null and _hud.get("_lap_state_label") == null)
+	_check("Lap logic removed from HUD", not _hud.has_method("_update_lap_ui"))
+	_check("Shortcut hint bar removed", _hud.get("_hints_label") == null)
+	_check("White OSD readouts present", _hud._battery_value != null and _hud._speed_value != null and _hud._arm_label != null)
+	_check("OSD battery shows pack voltage", _hud._battery_value.text.ends_with("V"))
+	_check("OSD arm status shows DISARMED", _hud._arm_label.text == "DISARMED")
+	_check("Compact stick overlay exists", _hud._stick_left != null and _hud._stick_right != null)
+	_check("Pause menu exists and starts hidden", _hud.get_node_or_null("PauseMenu") != null and not _hud.is_pause_menu_open())
+
+
+func _test_pause_and_settings() -> void:
+	_hud.open_pause_menu()
+	_check("Pause menu opens and pauses tree", _hud.is_pause_menu_open() and paused)
+	_check("Armed status updates in OSD", _hud._arm_label.text in ["ARMED", "DISARMED"])
+	_hud.open_settings_overlay(true)
+	_check("In-flight settings open from pause", _hud.is_settings_open())
+	_hud.close_settings_overlay()
+	_check("Closing settings returns to pause menu", _hud.is_pause_menu_open())
+	_hud.close_pause_menu()
+	_check("Pause menu closes and unpauses tree", not _hud.is_pause_menu_open() and not paused)
+
+
+# ---------------------------------------------------------------------------
+# Input / physics
 # ---------------------------------------------------------------------------
 
 func _test_input_mapping() -> void:
@@ -99,6 +187,8 @@ func _test_hover_and_rates() -> void:
 	_quad.angular_velocity = Vector3.ZERO
 	_quad.set_armed(true)
 	_check("Arming works", _quad.is_armed())
+	await process_frame
+	_check("OSD shows ARMED", _hud._arm_label.text == "ARMED")
 
 	await _wait_physics(240)
 	var altitude: float = _quad.global_position.y
@@ -140,54 +230,13 @@ func _test_reset() -> void:
 	_check("Reset returns to pad", _quad.global_position.distance_to(Vector3(spawn.global_position.x, expected_y, spawn.global_position.z)) < 0.08)
 	_check("Reset clears velocity", _quad.linear_velocity.length() < 0.001 and _quad.angular_velocity.length() < 0.001)
 	_check("Reset restores battery", _quad.battery_percent > 0.999 and _quad.battery_voltage > 16.7)
+	await process_frame
+	_check("OSD shows DISARMED after reset", _hud._arm_label.text == "DISARMED")
 	# Let gravity settle the disarmed drone onto the pad. The collision sphere
 	# radius should keep its centre near y = radius above the ground plane.
 	await _wait_physics(90)
 	_check("Ground collision holds the drone", _quad.global_position.y > 0.11 and _quad.global_position.y < 0.5)
 	await _wait_physics(3)
-
-
-func _test_gates_and_lap() -> void:
-	# Freeze the body and teleport it across gate planes so the checkpoint
-	# detection can be exercised deterministically, independent of flying skill.
-	_quad.freeze = true
-	_quad.set_armed(true)
-	await _wait_physics(2)
-
-	# Wrong-way crossing must not start a lap.
-	_quad.global_position = _gates[0].global_transform * Vector3(0.0, 0.0, -1.2)
-	await _wait_physics(3)
-	# Teleporting here from the spawn pad may itself have crossed the plane in
-	# the forward direction, so clear the attempt and tracking before testing
-	# an explicit wrong-way (back -> front) crossing.
-	_scene._reset_attempt(false)
-	await _wait_physics(3)
-	_quad.global_position = _gates[0].global_transform * Vector3(0.0, 0.0, 1.2)
-	await _wait_physics(3)
-	_check("Wrong-way gate crossing ignored", not _scene.is_lap_running())
-
-	# Forward crossing of gates 1..5 in order completes a lap.
-	for gate in _gates:
-		_quad.global_position = gate.global_transform * Vector3(0.0, 0.0, 1.2)
-		await _wait_physics(3)
-		_quad.global_position = gate.global_transform * Vector3(0.0, 0.0, -1.2)
-		await _wait_physics(3)
-
-	_check("Lap completed", _scene.get_laps_completed() == 1)
-	_check("Lap stopped after gate 5", not _scene.is_lap_running())
-	_check("Lap time recorded", _scene.get_last_lap_time() > 0.0)
-	_check("Best lap recorded", _scene.get_best_lap_time() > 0.0)
-	_check("Next gate resets to 1", _scene.get_next_gate_number() == 1)
-
-	# Out-of-order crossing after completion is ignored.
-	var pre_laps: int = _scene.get_laps_completed()
-	_quad.global_position = _gates[1].global_transform * Vector3(0.0, 0.0, 1.2)
-	await _wait_physics(3)
-	_quad.global_position = _gates[1].global_transform * Vector3(0.0, 0.0, -1.2)
-	await _wait_physics(3)
-	_check("Out-of-order checkpoint ignored", _scene.get_laps_completed() == pre_laps and not _scene.is_lap_running())
-
-	_quad.freeze = false
 
 
 func _test_calibration_safety() -> void:
@@ -220,17 +269,6 @@ func _test_presets() -> void:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-func _collect_gates() -> void:
-	_gates.clear()
-	var gates_root: Node3D = _scene.get_node("Gates")
-	for child in gates_root.get_children():
-		if child is PassThroughGate:
-			_gates.append(child as PassThroughGate)
-	_gates.sort_custom(func(a: PassThroughGate, b: PassThroughGate) -> bool:
-		return a.gate_number < b.gate_number
-	)
-
 
 func _wait_physics(count: int) -> void:
 	for i in count:

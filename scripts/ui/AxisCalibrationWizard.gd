@@ -124,7 +124,7 @@ func _build_ui() -> void:
 
 	# Dimmed backdrop that absorbs input while calibration is open.
 	var backdrop := ColorRect.new()
-	backdrop.color = Color(0.008, 0.018, 0.035, 0.78)
+	backdrop.color = Color(0.045, 0.060, 0.065, 0.72)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
@@ -136,7 +136,7 @@ func _build_ui() -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(940.0, 0.0)
-	panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.032, 0.055, 0.09, 0.985), Color(0.35, 0.75, 0.95, 0.45), 1, 12, Vector4(22, 18, 22, 16), true))
+	panel.add_theme_stylebox_override("panel", UiStyle.make_box(UiStyle.COL_BG_SOLID, UiStyle.COL_BORDER_STRONG, 1, 6, Vector4(26, 22, 26, 20), true))
 	center.add_child(panel)
 
 	var main := VBoxContainer.new()
@@ -152,10 +152,10 @@ func _build_ui() -> void:
 	title_box.add_theme_constant_override("separation", -2)
 	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title_box)
-	title_box.add_child(UiStyle.ui_label("AXIS CALIBRATION", 27, UiStyle.COL_ACCENT_BRIGHT, true))
-	title_box.add_child(UiStyle.mono_label("USB HID / GAMEPAD · AUTO-DETECT + MANUAL MAPPING", 11, UiStyle.COL_MUTED))
+	title_box.add_child(UiStyle.ui_label("Axis Calibration", 30, UiStyle.COL_TEXT, true))
+	title_box.add_child(UiStyle.ui_label("USB HID / gamepad · auto-detect + manual mapping", 15, UiStyle.COL_MUTED))
 
-	_device_label = UiStyle.mono_label("NO CONTROLLER DETECTED", 12, UiStyle.COL_AMBER)
+	_device_label = UiStyle.ui_label("No controller detected", 15, UiStyle.COL_AMBER)
 	_device_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_device_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(_device_label)
@@ -189,7 +189,7 @@ func _build_ui() -> void:
 
 	# ---- Footer -------------------------------------------------------------
 	main.add_child(_make_separator())
-	var footer := UiStyle.mono_label("SPACE / ENTER  Capture      ESC  Cancel      Raw axis range -1.00 .. +1.00", 11, UiStyle.COL_DIM)
+	var footer := UiStyle.ui_label("Space / Enter  Capture      Esc  Cancel      Raw axis range -1.00 .. +1.00", 14, UiStyle.COL_DIM)
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	main.add_child(footer)
 
@@ -200,7 +200,7 @@ func _build_intro_box(parent: VBoxContainer) -> void:
 	_intro_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parent.add_child(_intro_box)
 
-	_intro_box.add_child(UiStyle.mono_label("HOW IT WORKS", 12, UiStyle.COL_ACCENT))
+	_intro_box.add_child(UiStyle.ui_label("How it works", 19, UiStyle.COL_ACCENT_BRIGHT, true))
 
 	var steps := UiStyle.ui_label(
 		"1   Center both sticks and click Start Calibration.\n"
@@ -213,13 +213,13 @@ func _build_intro_box(parent: VBoxContainer) -> void:
 	_intro_box.add_child(steps)
 
 	var tip_panel := PanelContainer.new()
-	tip_panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.10, 0.08, 0.035, 0.65), Color(1.0, 0.76, 0.28, 0.35), 1, 6, Vector4(10, 7, 10, 7)))
-	var tip := UiStyle.mono_label("TIP  Radio throttle sticks do not self-center. For the throttle axis, move it to its middle position for the center capture.", 11, Color(1.0, 0.86, 0.55))
+	tip_panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.16, 0.15, 0.10, 0.75), Color(0.93, 0.80, 0.54, 0.35), 1, 4, Vector4(12, 8, 12, 8)))
+	var tip := UiStyle.ui_label("Tip: radio throttle sticks do not self-center. For the throttle axis, move it to its middle position for the center capture.", 14, Color(1.0, 0.88, 0.62))
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip_panel.add_child(tip)
 	_intro_box.add_child(tip_panel)
 
-	_intro_error_label = UiStyle.mono_label("", 12, UiStyle.COL_RED)
+	_intro_error_label = UiStyle.ui_label("", 15, UiStyle.COL_RED)
 	_intro_error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_intro_box.add_child(_intro_error_label)
 
@@ -232,7 +232,7 @@ func _build_intro_box(parent: VBoxContainer) -> void:
 	_intro_box.add_child(buttons)
 
 	_start_button = Button.new()
-	_start_button.text = "START CALIBRATION   [SPACE]"
+	_start_button.text = "Start Calibration   [Space]"
 	_start_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_start_button.custom_minimum_size = Vector2(0.0, 42.0)
 	UiStyle.apply_primary_button(_start_button)
@@ -240,7 +240,7 @@ func _build_intro_box(parent: VBoxContainer) -> void:
 	buttons.add_child(_start_button)
 
 	_cancel_button = Button.new()
-	_cancel_button.text = "CLOSE   [ESC]"
+	_cancel_button.text = "Close   [Esc]"
 	_cancel_button.custom_minimum_size = Vector2(130.0, 42.0)
 	_cancel_button.focus_mode = Control.FOCUS_NONE
 	_cancel_button.pressed.connect(_on_cancel_pressed)
@@ -258,14 +258,14 @@ func _build_capture_box(parent: VBoxContainer) -> void:
 	progress_row.add_theme_constant_override("separation", 10)
 	_capture_box.add_child(progress_row)
 
-	_step_label = UiStyle.mono_label("STEP 01 / 12", 14, UiStyle.COL_ACCENT)
+	_step_label = UiStyle.ui_label("Step 01 / 12", 17, UiStyle.COL_ACCENT_BRIGHT, true)
 	progress_row.add_child(_step_label)
 
 	var stretch := Control.new()
 	stretch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	progress_row.add_child(stretch)
 
-	_gimbal_label = UiStyle.mono_label("GIMBAL: LEFT X", 12, UiStyle.COL_MUTED)
+	_gimbal_label = UiStyle.ui_label("Gimbal: left X", 15, UiStyle.COL_MUTED)
 	_gimbal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	progress_row.add_child(_gimbal_label)
 
@@ -276,24 +276,24 @@ func _build_capture_box(parent: VBoxContainer) -> void:
 	_progress_bar.step = 0.001
 	_progress_bar.custom_minimum_size = Vector2(0.0, 8.0)
 	_progress_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_progress_bar.add_theme_stylebox_override("background", UiStyle.make_box(Color(0.04, 0.075, 0.11, 1.0), Color(0.25, 0.5, 0.7, 0.2), 1, 4, Vector4(0, 0, 0, 0)))
-	_progress_bar.add_theme_stylebox_override("fill", UiStyle.make_box(Color(0.20, 0.78, 0.94, 1.0), Color(0, 0, 0, 0), 0, 4, Vector4(0, 0, 0, 0)))
+	_progress_bar.add_theme_stylebox_override("background", UiStyle.make_box(Color(0.10, 0.125, 0.135, 1.0), Color(0.86, 0.91, 0.87, 0.18), 1, 4, Vector4(0, 0, 0, 0)))
+	_progress_bar.add_theme_stylebox_override("fill", UiStyle.make_box(UiStyle.COL_ACCENT, Color(0, 0, 0, 0), 0, 4, Vector4(0, 0, 0, 0)))
 	_capture_box.add_child(_progress_bar)
 
 	var prompt_panel := PanelContainer.new()
-	prompt_panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.025, 0.07, 0.11, 0.85), Color(0.30, 0.72, 0.95, 0.30), 1, 8, Vector4(16, 14, 16, 14)))
+	prompt_panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.075, 0.095, 0.105, 0.85), Color(0.86, 0.91, 0.87, 0.20), 1, 4, Vector4(18, 14, 18, 14)))
 	_capture_box.add_child(prompt_panel)
 
 	var prompt_vbox := VBoxContainer.new()
 	prompt_vbox.add_theme_constant_override("separation", 6)
 	prompt_panel.add_child(prompt_vbox)
-	prompt_vbox.add_child(UiStyle.mono_label("MOVE THE STICK, THEN CAPTURE", 11, UiStyle.COL_MUTED))
+	prompt_vbox.add_child(UiStyle.ui_label("Move the stick, then capture", 15, UiStyle.COL_MUTED))
 	_prompt_label = UiStyle.ui_label("", 23, UiStyle.COL_TEXT, true)
 	_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_prompt_label.custom_minimum_size = Vector2(0.0, 66.0)
 	prompt_vbox.add_child(_prompt_label)
 
-	_error_label = UiStyle.mono_label("", 12, UiStyle.COL_RED)
+	_error_label = UiStyle.ui_label("", 15, UiStyle.COL_RED)
 	_error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_error_label.custom_minimum_size = Vector2(0.0, 34.0)
 	_capture_box.add_child(_error_label)
@@ -307,7 +307,7 @@ func _build_capture_box(parent: VBoxContainer) -> void:
 	_capture_box.add_child(buttons)
 
 	_capture_button = Button.new()
-	_capture_button.text = "CAPTURE POSITION   [SPACE]"
+	_capture_button.text = "Capture Position   [Space]"
 	_capture_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_capture_button.custom_minimum_size = Vector2(0.0, 42.0)
 	UiStyle.apply_primary_button(_capture_button)
@@ -315,7 +315,7 @@ func _build_capture_box(parent: VBoxContainer) -> void:
 	buttons.add_child(_capture_button)
 
 	var cancel_capture := Button.new()
-	cancel_capture.text = "CANCEL   [ESC]"
+	cancel_capture.text = "Cancel   [Esc]"
 	cancel_capture.custom_minimum_size = Vector2(130.0, 42.0)
 	cancel_capture.focus_mode = Control.FOCUS_NONE
 	cancel_capture.pressed.connect(_on_cancel_pressed)
@@ -325,23 +325,23 @@ func _build_capture_box(parent: VBoxContainer) -> void:
 func _build_live_axis_box(parent: VBoxContainer) -> void:
 	var heading := HBoxContainer.new()
 	parent.add_child(heading)
-	var title := UiStyle.mono_label("LIVE HID AXES", 12, UiStyle.COL_ACCENT)
+	var title := UiStyle.ui_label("Live HID axes", 19, UiStyle.COL_ACCENT_BRIGHT, true)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(title)
-	heading.add_child(UiStyle.mono_label("8 AXES · -1..+1", 10, UiStyle.COL_DIM))
+	heading.add_child(UiStyle.ui_label("8 axes · -1 .. +1", 14, UiStyle.COL_DIM))
 
-	_fill_normal = UiStyle.make_box(Color(0.20, 0.72, 0.88, 0.95), Color(0, 0, 0, 0), 0, 4, Vector4.ZERO)
-	_fill_used = UiStyle.make_box(Color(0.20, 0.45, 0.58, 0.75), Color(0, 0, 0, 0), 0, 4, Vector4.ZERO)
-	_fill_active = UiStyle.make_box(Color(1.0, 0.72, 0.28, 1.0), Color(0, 0, 0, 0), 0, 4, Vector4.ZERO)
+	_fill_normal = UiStyle.make_box(Color(0.64, 0.77, 0.67, 0.95), Color(0, 0, 0, 0), 0, 4, Vector4.ZERO)
+	_fill_used = UiStyle.make_box(Color(0.38, 0.48, 0.40, 0.75), Color(0, 0, 0, 0), 0, 4, Vector4.ZERO)
+	_fill_active = UiStyle.make_box(UiStyle.COL_AMBER, Color(0, 0, 0, 0), 0, 4, Vector4.ZERO)
 
-	var bg := UiStyle.make_box(Color(0.018, 0.036, 0.06, 0.9), Color(0.25, 0.5, 0.7, 0.18), 1, 4, Vector4.ZERO)
+	var bg := UiStyle.make_box(Color(0.075, 0.095, 0.105, 0.9), Color(0.86, 0.91, 0.87, 0.16), 1, 4, Vector4.ZERO)
 
 	for a in InputProvider.AXIS_COUNT:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		parent.add_child(row)
 
-		var name_label := UiStyle.mono_label("AXIS %d" % a, 12, UiStyle.COL_MUTED)
+		var name_label := UiStyle.ui_label("Axis %d" % a, 15, UiStyle.COL_MUTED)
 		name_label.custom_minimum_size = Vector2(62.0, 0.0)
 		row.add_child(name_label)
 
@@ -359,7 +359,7 @@ func _build_live_axis_box(parent: VBoxContainer) -> void:
 		bar.add_theme_stylebox_override("fill", _fill_normal)
 		row.add_child(bar)
 
-		var value_label := UiStyle.mono_label("+0.00", 12, UiStyle.COL_TEXT)
+		var value_label := UiStyle.ui_label("+0.00", 15, UiStyle.COL_TEXT)
 		value_label.custom_minimum_size = Vector2(50.0, 0.0)
 		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(value_label)
@@ -368,9 +368,9 @@ func _build_live_axis_box(parent: VBoxContainer) -> void:
 
 
 func _build_manual_mapping_box(parent: VBoxContainer) -> void:
-	var heading := UiStyle.mono_label("MANUAL MAPPING", 12, UiStyle.COL_ACCENT)
+	var heading := UiStyle.ui_label("Manual mapping", 19, UiStyle.COL_ACCENT_BRIGHT, true)
 	parent.add_child(heading)
-	_manual_note = UiStyle.mono_label("Axis and inversion can be edited before capture starts. Calibration overwrites them.", 10, UiStyle.COL_DIM)
+	_manual_note = UiStyle.ui_label("Axis and inversion can be edited before capture starts. Calibration overwrites them.", 13, UiStyle.COL_DIM)
 	_manual_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(_manual_note)
 
@@ -380,29 +380,29 @@ func _build_manual_mapping_box(parent: VBoxContainer) -> void:
 	grid.add_theme_constant_override("v_separation", 5)
 	parent.add_child(grid)
 
-	grid.add_child(UiStyle.mono_label("GIMBAL", 10, UiStyle.COL_DIM))
-	grid.add_child(UiStyle.mono_label("HID AXIS", 10, UiStyle.COL_DIM))
-	grid.add_child(UiStyle.mono_label("INVERT", 10, UiStyle.COL_DIM))
-	grid.add_child(UiStyle.mono_label("", 10, UiStyle.COL_DIM))
+	grid.add_child(UiStyle.ui_label("Gimbal", 13, UiStyle.COL_DIM))
+	grid.add_child(UiStyle.ui_label("HID axis", 13, UiStyle.COL_DIM))
+	grid.add_child(UiStyle.ui_label("Invert", 13, UiStyle.COL_DIM))
+	grid.add_child(UiStyle.ui_label("", 13, UiStyle.COL_DIM))
 
 	for g in InputProvider.GIMBAL_COUNT:
-		var name_label := UiStyle.mono_label(InputProvider.GIMBAL_NAMES[g], 12, UiStyle.COL_TEXT)
+		var name_label := UiStyle.ui_label(InputProvider.GIMBAL_NAMES[g].capitalize(), 14, UiStyle.COL_TEXT)
 		name_label.custom_minimum_size = Vector2(70.0, 0.0)
 		grid.add_child(name_label)
 
 		var option := OptionButton.new()
 		option.focus_mode = Control.FOCUS_NONE
 		option.custom_minimum_size = Vector2(92.0, 28.0)
-		option.add_theme_font_override("font", UiStyle.font_mono())
+		option.add_theme_font_override("font", UiStyle.font_semi())
 		option.add_theme_font_size_override("font_size", 12)
 		for a in InputProvider.AXIS_COUNT:
-			option.add_item("AXIS %d" % a, a)
+			option.add_item("Axis %d" % a, a)
 		option.item_selected.connect(_on_axis_option_selected.bind(g))
 		grid.add_child(option)
 		_axis_options.append(option)
 
 		var inv := Button.new()
-		inv.text = "INVERT"
+		inv.text = "Invert"
 		inv.custom_minimum_size = Vector2(82.0, 28.0)
 		UiStyle.make_segment_button(inv, 11)
 		inv.tooltip_text = "Invert this gimbal axis"
@@ -410,14 +410,14 @@ func _build_manual_mapping_box(parent: VBoxContainer) -> void:
 		grid.add_child(inv)
 		_invert_buttons.append(inv)
 
-		grid.add_child(UiStyle.mono_label("", 11, UiStyle.COL_DIM))
+		grid.add_child(UiStyle.ui_label("", 13, UiStyle.COL_DIM))
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parent.add_child(spacer)
 
 	_defaults_button = Button.new()
-	_defaults_button.text = "RESTORE GAMEPAD DEFAULTS"
+	_defaults_button.text = "Restore Gamepad Defaults"
 	_defaults_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UiStyle.apply_small_button(_defaults_button, 11)
 	_defaults_button.pressed.connect(_on_defaults_pressed)
@@ -426,7 +426,7 @@ func _build_manual_mapping_box(parent: VBoxContainer) -> void:
 
 func _make_separator() -> ColorRect:
 	var sep := ColorRect.new()
-	sep.color = Color(0.35, 0.72, 0.95, 0.18)
+	sep.color = Color(0.86, 0.91, 0.87, 0.16)
 	sep.custom_minimum_size = Vector2(0.0, 1.0)
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return sep
@@ -488,10 +488,10 @@ func _refresh_from_input() -> void:
 
 	var hw: bool = _input.has_hardware()
 	if hw:
-		_device_label.text = "CONNECTED · " + _input.get_active_device_name().to_upper()
+		_device_label.text = "Connected · " + _input.get_active_device_name()
 		_device_label.add_theme_color_override("font_color", UiStyle.COL_GREEN)
 	else:
-		_device_label.text = "NO CONTROLLER DETECTED"
+		_device_label.text = "No controller detected"
 		_device_label.add_theme_color_override("font_color", UiStyle.COL_AMBER)
 
 	var stage: int = _input.calibration_stage
@@ -506,9 +506,9 @@ func _refresh_from_input() -> void:
 	_intro_error_label.visible = not _input.calibration_error.is_empty() and not capturing
 
 	if capturing:
-		_step_label.text = "STEP %02d / %02d" % [_input.get_calibration_step_number(), InputProvider.TOTAL_CALIBRATION_STEPS]
+		_step_label.text = "Step %02d / %02d" % [_input.get_calibration_step_number(), InputProvider.TOTAL_CALIBRATION_STEPS]
 		if _input.calibration_current_gimbal >= 0:
-			_gimbal_label.text = "GIMBAL: %s" % InputProvider.GIMBAL_NAMES[_input.calibration_current_gimbal]
+			_gimbal_label.text = "Gimbal: %s" % InputProvider.GIMBAL_NAMES[_input.calibration_current_gimbal].to_lower()
 		else:
 			_gimbal_label.text = ""
 		_progress_bar.value = float(_input.calibration_step + 1) / float(InputProvider.TOTAL_CALIBRATION_STEPS)
@@ -565,17 +565,17 @@ func _update_live_axes() -> void:
 		var assigned: bool = capturing and _input.calibration_assigned_axes.has(a)
 		var is_current: bool = a == current_axis
 		if is_current:
-			name_label.text = "AXIS %d *" % a
+			name_label.text = "Axis %d *" % a
 			name_label.add_theme_color_override("font_color", UiStyle.COL_AMBER)
 			label.add_theme_color_override("font_color", UiStyle.COL_AMBER)
 			bar.add_theme_stylebox_override("fill", _fill_active)
 		elif assigned:
-			name_label.text = "AXIS %d" % a
+			name_label.text = "Axis %d" % a
 			name_label.add_theme_color_override("font_color", UiStyle.COL_GREEN)
 			label.add_theme_color_override("font_color", UiStyle.COL_MUTED)
 			bar.add_theme_stylebox_override("fill", _fill_used)
 		else:
-			name_label.text = "AXIS %d" % a
+			name_label.text = "Axis %d" % a
 			name_label.add_theme_color_override("font_color", UiStyle.COL_MUTED)
 			label.add_theme_color_override("font_color", UiStyle.COL_TEXT if absf(raw) > 0.15 else UiStyle.COL_MUTED)
 			bar.add_theme_stylebox_override("fill", _fill_normal)

@@ -2,8 +2,8 @@
 
 A clean, modular, open-source FPV drone simulator built with **Godot 4.8**
 (GDScript) and a **240 Hz physics tick**. Fly a simulated 5-inch freestyle quad
-through a five-gate test arena in first person, with a Betaflight-style OSD and a
-live tuning/calibration panel.
+over a natural daytime field in first person, with a minimalist Betaflight-style
+white OSD and a clean tabbed settings overlay.
 
 No physical radio is required: OpenFPV includes a keyboard + mouse fallback and
 automatically switches to it when no USB controller is connected.
@@ -11,6 +11,16 @@ automatically switches to it when no USB controller is connected.
 ---
 
 ## Features
+
+### Main Menu
+- Minimalist sage-green / dark-slate gradient backdrop with a bold **OpenFPV**
+  title and three crisp rectangular buttons: **Fly**, **Settings**, **About**.
+- Live 3D preview of a 5-inch freestyle quadcopter on a transparent SubViewport.
+- **Settings** opens a clean tabbed overlay: **Input & Calibration**, **Rates**
+  and **Drone Presets**.
+- **About** lists project information and controls.
+- Menu edits (rates, drone preset, camera tilt) carry into the flight scene;
+  input settings and calibration are persisted by `InputProvider`.
 
 ### Flight model
 - `RigidBody3D` quad on Jolt Physics at 240 Hz.
@@ -47,16 +57,18 @@ automatically switches to it when no USB controller is connected.
   - hold **right mouse button** and move the mouse to steer the right stick,
   - keyboard throttle springs back to the current drone's hover throttle.
 - Automatic fallback when no joystick is connected; switch manually with the
-  **INPUT SOURCE** button or `F2`.
+  **Input source** button or `F2`.
 
-### Arena & HUD
-- Textured, tileable grid ground and procedural sky/lighting.
-- Five pass-through race gates with directional checkpoint detection (wrong-way
-  and out-of-order crossings are ignored).
-- Lap timer, last/best lap, next-gate status and checkpoint feedback.
-- Betaflight-inspired OSD: battery voltage and per-cell voltage, speed,
-  throttle %, arm state, input source, Mode 1/2 live gimbal sticks.
-- Collapsible Tuning & Calibration panel (Tab) with Input, Rates and Drone tabs.
+### Freestyle Field & HUD
+- Natural daytime meadow: textured grass/dirt ground with a winding trail,
+  procedural sky, warm sun, trees, rocks, bushes, grass tufts, matte launch pad,
+  concrete blocks and a small open corrugated-metal shed to fly through.
+- Free flight only — no race gates, lap timer or checkpoint logic.
+- Minimal white Betaflight-style OSD with dark text outlines: battery voltage +
+  per-cell voltage, speed in km/h, ARMED / DISARMED status and an optional
+  compact white stick overlay.
+- `Esc` opens a matte pause menu with Resume, Settings and Main Menu. Settings
+  reuses the same tabbed Input & Calibration / Rates / Drone Presets panel.
 
 ---
 
@@ -67,8 +79,8 @@ automatically switches to it when no USB controller is connected.
    ```sh
    godot --path .
    ```
-3. The main scene is `scenes/TestArena.tscn` and is already configured in
-   `project.godot`.
+3. The main scene is `scenes/MainMenu.tscn` (configured in `project.godot`).
+   Press **Fly** to load the freestyle field.
 4. Press **Q** to arm and **R** to reset. If no controller is present, the
    keyboard fallback is selected automatically.
 
@@ -78,23 +90,23 @@ automatically switches to it when no USB controller is connected.
 |---|---|
 | Arm / disarm | `Q` |
 | Instant reset to launch pad | `R` |
-| Tuning & calibration panel | `Tab` |
-| Axis calibration wizard | `C` |
-| Switch input source (HID / keyboard) | `F2` or the Input tab button |
-| Show / hide HUD | `H` |
+| Pause menu | `Esc` |
+| Settings (in flight) | `Tab` or pause menu |
+| Axis calibration wizard | `C` or Settings |
+| Switch input source (HID / keyboard) | `F2` or Settings |
+| Show / hide OSD | `H` |
 | Left gimbal | `W` `A` `S` `D` |
 | Right gimbal | Arrow keys |
 | Mouse steering (fallback) | Hold **RMB** and move the mouse |
 
 Mode 2 (default): left stick = throttle/yaw, right stick = pitch/roll.  
-Mode 1: left stick = pitch/yaw, right stick = throttle/roll.  
-Gate order: **1 → 2 → 3 → 4 → 5**; passing Gate 1 starts the lap timer.
+Mode 1: left stick = pitch/yaw, right stick = throttle/roll.
 
 ### Setting up a USB radio
 
-1. Connect the radio/gamepad and select **USB HID** in the Input tab.
+1. Connect the radio/gamepad and select **USB HID** in Settings → Input & Calibration.
 2. Select the correct **Mode 1 / Mode 2** for the transmitter.
-3. Press **C** (or *Calibrate Axes*) and follow the 12 guided captures.
+3. Click **Calibrate Axes...** (or press **C**) and follow the 12 guided captures.
    - Each gimbal gets: full positive direction, full negative direction, center.
    - The moving raw HID axis is detected automatically; no axis numbers need to
      be guessed.
@@ -111,39 +123,42 @@ configuration file is `user://openfpv_input.cfg` (on Windows:
 
 ```
 scenes/
-  TestArena.tscn             Main playable scene (ground, sky, gates, quad, HUD)
+  MainMenu.tscn              Main scene: gradient menu + 3D quad preview + InputProvider
+  TestArena.tscn             Natural daytime freestyle field (ground, sky, decor, quad, HUD)
 scripts/
   input/InputProvider.gd     HID, Mode 1/2, deadzone, inversion, calibration state
   physics/BetaflightRates.gd Actual + Betaflight rate equations
   physics/QuadPhysics.gd     4-motor rigid-body quad, rate loop, drag, LiPo
-  ui/FPVHud.gd               OSD + collapsible Tuning & Calibration panel
-  ui/AxisCalibrationWizard.gd Interactive guided HID calibration overlay
-  ui/StickIndicator.gd       Live gimbal stick widget
+  settings/FlightSettings.gd Shared in-session rates / preset / tilt between scenes
+  ui/MainMenu.gd             Main menu layout, About overlay, Settings overlay
+  ui/QuadPreview.gd          Procedural 3D quadcopter model + preview lighting/camera
+  ui/SettingsPanel.gd        Reusable tabbed settings panel (Input, Rates, Drone)
+  ui/FPVHud.gd               Minimal white OSD, pause menu and in-flight settings
+  ui/AxisCalibrationWizard.gd Guided HID calibration overlay
+  ui/StickIndicator.gd       Compact white gimbal stick overlay widget
   ui/RateCurveGraph.gd       Live rate-curve preview
-  ui/UiStyle.gd              Shared theme, fonts, colors, style boxes
-  world/TestArena.gd         Wiring, lap timer, checkpoint ordering
-  world/PassThroughGate.gd   Gate visuals and directional crossing detection
-  world/ArenaDecor.gd        Launch pad and light pylons
+  ui/UiStyle.gd              Shared matte theme, fonts, colors, style boxes
+  world/TestArena.gd         Flight scene wiring, reset, preset/calibration handling
+  world/ArenaDecor.gd        Meadow ground, launch mat, blocks, trees, shed, scatter
+  world/ProceduralTextures.gd Runtime grass/dirt/concrete/metal/bark/carbon textures
 tests/
   test_rates.gd              Headless rate-equation unit tests
-  test_smoke.gd              Scene, physics, reset, lap and calibration tests
+  test_smoke.gd              Main menu, field, OSD, physics, reset and calibration tests
 assets/
   fonts/                     Rajdhani + Share Tech Mono (SIL OFL 1.1)
-  shaders/gate_field.gdshader
-  textures/grid_ground.png
+  shaders/menu_background.gdshader
+  shaders/meadow_ground.gdshader
 ```
 
 ### Extending
 
-- **Add a gate:** add another `PassThroughGate` Area3D under `Gates` in
-  `TestArena.tscn`, set `gate_number`, position, rotation and `frame_color`.
-  Gates are sorted by number and must be flown in order.
-- **Change rates:** edit the sliders in the RATES tab or the defaults in
+- **Change rates:** edit the sliders in Settings → Rates or the defaults in
   `scripts/physics/BetaflightRates.gd`.
-- **Add a drone:** add a dictionary to `DRONE_PRESETS` in `QuadPhysics.gd` and
-  an entry in the HUD's preset option list (built from the same array).
-- **Customize the arena:** the floor material/texture and environment live in
-  `TestArena.tscn`; decorative geometry is in `ArenaDecor.gd`.
+- **Add a drone:** add a dictionary to `DRONE_PRESETS` in `QuadPhysics.gd`; the
+  settings panel builds its preset list from the same array.
+- **Customize the field:** environment/ground settings live in
+  `scenes/TestArena.tscn`; ground shader is `assets/shaders/meadow_ground.gdshader`;
+  obstacles and scatter are generated in `scripts/world/ArenaDecor.gd`.
 
 ---
 
@@ -158,9 +173,11 @@ godot --headless --path . --script res://tests/test_smoke.gd
 ```
 
 `test_rates.gd` checks the published Actual/Betaflight curve values, symmetry,
-clamping and monotonicity. `test_smoke.gd` instantiates the real arena and checks
-HUD construction, Mode 1/2 mapping, hover thrust, motor/rate response, reset,
-directional gate ordering, lap completion and the calibration safety disarm.
+clamping and monotonicity. `test_smoke.gd` checks the Main Menu (3D preview,
+buttons, Settings/About overlays), the natural field (no gates/lap logic,
+obstacles, meadow material), the stripped white OSD and pause/settings menu,
+plus Mode 1/2 mapping, hover thrust, motor/rate response, reset and calibration
+safety disarm.
 
 ---
 
@@ -168,8 +185,6 @@ directional gate ordering, lap completion and the calibration safety disarm.
 
 - The flight mode is acro/rate-only; no angle, horizon, GPS rescue or altitude
   hold is implemented.
-- Race gates are intentionally non-colliding pass-through sensors. The ground
-  and decorative pylons are solid.
 - The LiPo model is a gameplay approximation, not a battery-chemistry simulator.
 - No audio or video-transmission degradation is simulated.
 - Rate equations are implemented for compatibility with Betaflight tuning
