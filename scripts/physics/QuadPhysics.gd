@@ -548,6 +548,25 @@ func _make_spawn_transform() -> Transform3D:
 	return t
 
 
+## Read-only telemetry snapshot for the procedural audio engine. This does
+## not modify any flight, motor, rate or battery state.
+func get_audio_telemetry() -> Dictionary:
+	return {
+		"armed": _armed,
+		"motors": _motor_state.duplicate(),
+		"preset_index": preset_index,
+		"velocity": linear_velocity,
+		"angular_velocity": angular_velocity,
+		"basis": global_transform.basis,
+		"hover_throttle": get_hover_throttle(),
+		"speed_ms": linear_velocity.length(),
+	}
+
+
+func get_motor_thrust_norm() -> PackedFloat32Array:
+	return _motor_state.duplicate()
+
+
 func _apply_preset_parameters() -> void:
 	var p: Dictionary = DRONE_PRESETS[preset_index]
 	_mass = float(p["mass"])

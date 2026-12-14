@@ -558,6 +558,7 @@ func _on_sticks_toggled(pressed: bool) -> void:
 func _on_panel_rates_changed() -> void:
 	if quad != null and quad.rates != null:
 		FlightSettings.copy_rates(quad.rates, FlightSettings.rates)
+	FlightSettings.save_to_disk()
 
 
 func _on_panel_preset_changed(index: int) -> void:
@@ -565,12 +566,14 @@ func _on_panel_preset_changed(index: int) -> void:
 	if _settings_panel != null:
 		_settings_panel.set_preset(index)
 	FlightSettings.preset_index = clampi(index, 0, QuadPhysics.DRONE_PRESETS.size() - 1)
+	FlightSettings.save_to_disk()
 
 
 func _on_panel_tilt_changed(degrees: float) -> void:
 	if quad != null:
 		quad.set_camera_tilt(degrees)
 	FlightSettings.camera_tilt_deg = clampf(degrees, 0.0, 60.0)
+	FlightSettings.save_to_disk()
 
 
 func _on_calibration_finished(_applied: bool) -> void:

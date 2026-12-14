@@ -1,10 +1,11 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/TestArena.gd" id="1_arena"]
 [ext_resource type="Script" path="res://scripts/input/InputProvider.gd" id="2_input"]
 [ext_resource type="Script" path="res://scripts/physics/QuadPhysics.gd" id="3_quad"]
 [ext_resource type="Script" path="res://scripts/world/ArenaDecor.gd" id="5_decor"]
 [ext_resource type="Script" path="res://scripts/ui/FPVHud.gd" id="6_hud"]
+[ext_resource type="Script" path="res://scripts/audio/MotorAudio.gd" id="7_audio"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMaterial_day"]
 sky_top_color = Color(0.26, 0.48, 0.74, 1)
@@ -118,6 +119,9 @@ current = true
 fov = 100.0
 near = 0.03
 far = 500.0
+
+[node name="MotorAudio" type="AudioStreamPlayer" parent="."]
+script = ExtResource("7_audio")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 layer = 10

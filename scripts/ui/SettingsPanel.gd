@@ -19,6 +19,7 @@ signal tilt_changed(degrees: float)
 const TAB_INPUT := 0
 const TAB_RATES := 1
 const TAB_DRONE := 2
+const TAB_AUDIO := 3
 
 const AXIS_DISPLAY_NAMES: Array[String] = ["Roll", "Pitch", "Yaw"]
 const RATE_FIELDS_ACTUAL: Array[String] = ["Center", "Max Rate", "Expo"]
@@ -66,6 +67,14 @@ var _preset_info_label: Label
 var _tilt_slider: HSlider
 var _tilt_value_label: Label
 
+# Audio tab.
+var _master_volume_slider: HSlider
+var _motor_volume_slider: HSlider
+var _master_volume_value: Label
+var _motor_volume_value: Label
+var _mute_check: CheckBox
+var _refreshing_audio: bool = false
+
 
 # ---------------------------------------------------------------------------
 # Setup / public API
@@ -89,6 +98,7 @@ func refresh_all() -> void:
 	_refresh_input_ui()
 	_refresh_rate_fields()
 	_refresh_drone_ui()
+	_refresh_audio_ui()
 	_show_tab(_current_tab)
 
 
@@ -157,8 +167,8 @@ func _build() -> void:
 	add_child(tabs_row)
 	var group := ButtonGroup.new()
 	group.allow_unpress = false
-	var tab_names: Array[String] = ["Input & Calibration", "Rates", "Drone Presets"]
-	for i in 3:
+	var tab_names: Array[String] = ["Input & Calibration", "Rates", "Drone Presets", "Audio"]
+	for i in 4:
 		var button := Button.new()
 		button.name = "Tab%d" % i
 		button.text = tab_names[i]
@@ -187,6 +197,7 @@ func _build() -> void:
 		_build_input_tab(),
 		_build_rates_tab(),
 		_build_drone_tab(),
+		_build_audio_tab(),
 	]
 	for page in pages:
 		page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -537,6 +548,85 @@ func _build_drone_tab() -> VBoxContainer:
 	return vbox
 
 
+func _build_audio_tab() -> VBoxContainer:
+	var vbox := VBoxContainer.new()
+	vbox.name = "AudioTab"
+	vbox.add_theme_constant_override("separation", 12)
+
+	var intro := UiStyle.ui_label("Procedural motor and propeller audio reacts live to individual motor thrust and the active drone preset.", 16, UiStyle.COL_MUTED)
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(intro)
+
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.075, 0.095, 0.105, 0.70), Color(0.86, 0.91, 0.87, 0.14), 1, 4, Vector4(18, 16, 18, 16)))
+	vbox.add_child(panel)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 12)
+	panel.add_child(rows)
+
+	# Master volume.
+	var master_head := HBoxContainer.new()
+	rows.add_child(master_head)
+	var master_title := UiStyle.ui_label("Master Volume", 17, UiStyle.COL_TEXT)
+	master_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	master_head.add_child(master_title)
+	_master_volume_value = UiStyle.ui_label("80%", 16, UiStyle.COL_ACCENT_BRIGHT, true)
+	master_head.add_child(_master_volume_value)
+
+	_master_volume_slider = HSlider.new()
+	_master_volume_slider.name = "MasterVolumeSlider"
+	_master_volume_slider.min_value = 0.0
+	_master_volume_slider.max_value = 1.0
+	_master_volume_slider.step = 0.01
+	_master_volume_slider.focus_mode = Control.FOCUS_NONE
+	_master_volume_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_master_volume_slider.tooltip_text = "Overall level of all simulator audio."
+	_master_volume_slider.value_changed.connect(_on_master_volume_changed)
+	rows.add_child(_master_volume_slider)
+
+	# Motor volume.
+	var motor_head := HBoxContainer.new()
+	rows.add_child(motor_head)
+	var motor_title := UiStyle.ui_label("Motor Volume", 17, UiStyle.COL_TEXT)
+	motor_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	motor_head.add_child(motor_title)
+	_motor_volume_value = UiStyle.ui_label("80%", 16, UiStyle.COL_ACCENT_BRIGHT, true)
+	motor_head.add_child(_motor_volume_value)
+
+	_motor_volume_slider = HSlider.new()
+	_motor_volume_slider.name = "MotorVolumeSlider"
+	_motor_volume_slider.min_value = 0.0
+	_motor_volume_slider.max_value = 1.0
+	_motor_volume_slider.step = 0.01
+	_motor_volume_slider.focus_mode = Control.FOCUS_NONE
+	_motor_volume_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_motor_volume_slider.tooltip_text = "Level of the synthesized motor and propeller mix."
+	_motor_volume_slider.value_changed.connect(_on_motor_volume_changed)
+	rows.add_child(_motor_volume_slider)
+
+	# Mute toggle.
+	_mute_check = CheckBox.new()
+	_mute_check.name = "MuteAudioCheck"
+	_mute_check.text = "Mute motor audio"
+	_mute_check.focus_mode = Control.FOCUS_NONE
+	_mute_check.custom_minimum_size = Vector2(0.0, 34.0)
+	_mute_check.tooltip_text = "Silence the procedural motor and propeller audio."
+	_mute_check.add_theme_font_override("font", UiStyle.font_semi())
+	_mute_check.add_theme_font_size_override("font_size", 16)
+	_mute_check.add_theme_color_override("font_color", UiStyle.COL_TEXT)
+	_mute_check.add_theme_color_override("font_hover_color", Color.WHITE)
+	_mute_check.add_theme_color_override("font_pressed_color", UiStyle.COL_ACCENT_BRIGHT)
+	_mute_check.toggled.connect(_on_mute_toggled)
+	rows.add_child(_mute_check)
+
+	var hint := UiStyle.ui_label("Larger frames shift the fundamental lower with richer low-mid thump; smaller setups sound higher, crisper and spool quicker. Audio settings are saved immediately.", 14, UiStyle.COL_DIM)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(hint)
+
+	return vbox
+
+
 # ---------------------------------------------------------------------------
 # Input / channel refresh helpers
 # ---------------------------------------------------------------------------
@@ -744,6 +834,18 @@ func _refresh_drone_ui() -> void:
 	_refresh_preset_info()
 
 
+func _refresh_audio_ui() -> void:
+	if _master_volume_slider == null:
+		return
+	_refreshing_audio = true
+	_master_volume_slider.set_value_no_signal(FlightSettings.master_volume)
+	_motor_volume_slider.set_value_no_signal(FlightSettings.motor_volume)
+	_master_volume_value.text = "%d%%" % roundi(FlightSettings.master_volume * 100.0)
+	_motor_volume_value.text = "%d%%" % roundi(FlightSettings.motor_volume * 100.0)
+	_mute_check.set_pressed_no_signal(FlightSettings.mute_audio)
+	_refreshing_audio = false
+
+
 func _refresh_preset_info() -> void:
 	if _preset_info_label == null:
 		return
@@ -802,6 +904,8 @@ func _show_tab(index: int) -> void:
 		_refresh_rate_fields()
 	elif _current_tab == TAB_INPUT:
 		_update_live_channels()
+	elif _current_tab == TAB_AUDIO:
+		_refresh_audio_ui()
 
 
 func _on_device_selected(index: int) -> void:
@@ -930,6 +1034,26 @@ func _on_tilt_slider_changed(value: float) -> void:
 	camera_tilt_deg = clampf(value, 0.0, 60.0)
 	_tilt_value_label.text = "%d°" % roundi(camera_tilt_deg)
 	tilt_changed.emit(camera_tilt_deg)
+
+
+func _on_master_volume_changed(value: float) -> void:
+	if _refreshing_audio:
+		return
+	_master_volume_value.text = "%d%%" % roundi(clampf(value, 0.0, 1.0) * 100.0)
+	FlightSettings.set_audio_settings(value, FlightSettings.motor_volume, FlightSettings.mute_audio)
+
+
+func _on_motor_volume_changed(value: float) -> void:
+	if _refreshing_audio:
+		return
+	_motor_volume_value.text = "%d%%" % roundi(clampf(value, 0.0, 1.0) * 100.0)
+	FlightSettings.set_audio_settings(FlightSettings.master_volume, value, FlightSettings.mute_audio)
+
+
+func _on_mute_toggled(pressed: bool) -> void:
+	if _refreshing_audio:
+		return
+	FlightSettings.set_audio_settings(FlightSettings.master_volume, FlightSettings.motor_volume, pressed)
 
 
 # ---------------------------------------------------------------------------

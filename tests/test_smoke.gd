@@ -31,7 +31,7 @@ func _run() -> void:
 	var packed: PackedScene = load(SCENE_PATH)
 	_check("TestArena.tscn loads", packed != null)
 	if packed == null:
-		_finish()
+		await _finish()
 		return
 
 	_scene = packed.instantiate()
@@ -46,7 +46,7 @@ func _run() -> void:
 	_check("Quad exists", _quad != null)
 	_check("HUD exists", _hud != null)
 	if _input == null or _quad == null or _hud == null:
-		_finish()
+		await _finish()
 		return
 
 	_test_field_and_hud()
@@ -56,8 +56,10 @@ func _run() -> void:
 	await _test_calibration_safety()
 	_test_channel_mapping_workflow()
 	_test_presets()
+	await _test_motor_audio()
 	_test_pause_and_settings()
-	_finish()
+	await _test_audio_settings()
+	await _finish()
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +95,11 @@ func _test_main_menu() -> void:
 	var settings_overlay := menu.get_node_or_null("SettingsOverlay") as Control
 	_check("Settings overlay opens", settings_overlay != null and settings_overlay.visible)
 	var panel := settings_overlay.find_child("SettingsPanel", true, false) as SettingsPanel if settings_overlay != null else null
-	_check("Settings panel has Input/Rates/Drone tabs", panel != null and panel.get_node_or_null("TabBar/Tab0") != null and panel.get_node_or_null("TabBar/Tab1") != null and panel.get_node_or_null("TabBar/Tab2") != null)
+	_check("Settings panel has Input/Rates/Drone/Audio tabs", panel != null and panel.get_node_or_null("TabBar/Tab0") != null and panel.get_node_or_null("TabBar/Tab1") != null and panel.get_node_or_null("TabBar/Tab2") != null and panel.get_node_or_null("TabBar/Tab3") != null)
+	if panel != null:
+		panel.show_tab(SettingsPanel.TAB_AUDIO)
+		_check("Audio controls exist (Master Volume, Motor Volume, Mute)", settings_overlay.find_child("MasterVolumeSlider", true, false) != null and settings_overlay.find_child("MotorVolumeSlider", true, false) != null and settings_overlay.find_child("MuteAudioCheck", true, false) != null)
+		panel.show_tab(SettingsPanel.TAB_INPUT)
 	_check("Device selector exists", settings_overlay != null and settings_overlay.find_child("DeviceSelector", true, false) != null)
 	var device_option := settings_overlay.find_child("DeviceSelector", true, false) as OptionButton if settings_overlay != null else null
 	_check("Device list ends with Keyboard + Mouse (Fallback)", device_option != null and device_option.item_count >= 1 and device_option.get_item_text(device_option.item_count - 1) == InputProvider.FALLBACK_DEVICE_NAME)
@@ -386,6 +392,114 @@ func _test_presets() -> void:
 	_quad.apply_drone_preset(QuadPhysics.DronePreset.FREESTYLE_5)
 
 
+func _test_motor_audio() -> void:
+	var audio := _scene.get_node_or_null("MotorAudio") as MotorAudio
+	_check("MotorAudio node exists", audio != null)
+	if audio == null:
+		return
+	_check("One acoustic profile per drone preset", MotorAudio.ACOUSTIC_PROFILES.size() == QuadPhysics.DRONE_PRESETS.size())
+	var required_keys: Array[String] = ["base_fundamental_hz", "pitch_range_hz", "lowpass_hz", "harmonic_balance", "blade_slap_amount", "turbulence_amount", "motor_gain", "master_gain", "spool_attack", "spool_release"]
+	var keys_ok: bool = true
+	for p in MotorAudio.ACOUSTIC_PROFILES:
+		for key in required_keys:
+			if not p.has(key):
+				keys_ok = false
+	_check("Acoustic profiles expose clear synthesis parameters", keys_ok)
+
+	var micro: Dictionary = MotorAudio.acoustic_profile_for_preset(QuadPhysics.DronePreset.TINY_WHOOP)
+	var cine: Dictionary = MotorAudio.acoustic_profile_for_preset(QuadPhysics.DronePreset.CINEWHOOP_3)
+	var five: Dictionary = MotorAudio.acoustic_profile_for_preset(QuadPhysics.DronePreset.FREESTYLE_5)
+	var seven: Dictionary = MotorAudio.acoustic_profile_for_preset(QuadPhysics.DronePreset.LONG_RANGE_7)
+	_check("Larger frames shift fundamental/lower cutoff down", float(micro["base_fundamental_hz"]) > float(cine["base_fundamental_hz"]) and float(cine["base_fundamental_hz"]) > float(five["base_fundamental_hz"]) and float(five["base_fundamental_hz"]) > float(seven["base_fundamental_hz"]) and float(micro["lowpass_hz"]) > float(five["lowpass_hz"]) and float(five["lowpass_hz"]) > float(seven["lowpass_hz"]))
+	_check("Larger frames have richer low-mid body and more slap", float(seven["harmonic_balance"].z) > float(five["harmonic_balance"].z) and float(five["harmonic_balance"].z) > float(micro["harmonic_balance"].z) and float(seven["blade_slap_amount"]) > float(micro["blade_slap_amount"]))
+	_check("Smaller setups spool quicker", float(micro["spool_attack"]) < float(five["spool_attack"]) and float(micro["spool_release"]) < float(seven["spool_release"]))
+
+	# Profile follows the active preset.
+	_quad.apply_drone_preset(QuadPhysics.DronePreset.LONG_RANGE_7)
+	audio.apply_profile(QuadPhysics.DronePreset.LONG_RANGE_7)
+	_check("Profile follows active drone preset", audio.get_profile_index() == QuadPhysics.DronePreset.LONG_RANGE_7 and str(audio.get_profile()["frame_class"]) == "long_range_7")
+
+	# Disarmed stays silent.
+	_quad.apply_drone_preset(QuadPhysics.DronePreset.FREESTYLE_5)
+	audio.apply_profile(QuadPhysics.DronePreset.FREESTYLE_5)
+	await process_frame
+	audio._process(2.0)
+	await process_frame
+	var state_disarmed: Dictionary = audio.get_audio_debug_state()
+	_check("Audio is silent while disarmed", not _quad.is_armed() and not bool(state_disarmed["active"]) and float(state_disarmed["envelope"]) < 0.05)
+
+	# Armed + spinning produces an active synthesis state scaled by flight settings.
+	var orig_master: float = FlightSettings.master_volume
+	var orig_motor: float = FlightSettings.motor_volume
+	var orig_mute: bool = FlightSettings.mute_audio
+	FlightSettings.master_volume = 0.8
+	FlightSettings.motor_volume = 0.8
+	FlightSettings.mute_audio = false
+	_input.debug_override_enabled = true
+	_input.debug_roll = 0.0
+	_input.debug_pitch = 0.0
+	_input.debug_yaw = 0.0
+	_input.debug_throttle_01 = _quad.get_hover_throttle()
+	_quad.set_armed(true)
+	for i in 20:
+		await process_frame
+	var state_armed: Dictionary = audio.get_audio_debug_state()
+	_check("Audio activates when armed and motors spin", bool(state_armed["active"]) and float(state_armed["envelope"]) > 0.1 and audio.get_current_frequency_hz() > float(five["base_fundamental_hz"]))
+	FlightSettings.mute_audio = true
+	for i in 4:
+		await process_frame
+	var state_muted: Dictionary = audio.get_audio_debug_state()
+	_check("Muted audio is silenced", bool(state_muted["muted"]) and not bool(state_muted["active"]) and is_zero_approx(float(state_muted["effective_gain"])))
+	FlightSettings.master_volume = orig_master
+	FlightSettings.motor_volume = orig_motor
+	FlightSettings.mute_audio = orig_mute
+	_quad.apply_drone_preset(QuadPhysics.DronePreset.FREESTYLE_5)
+	await process_frame
+
+
+func _test_audio_settings() -> void:
+	var had_file: bool = FileAccess.file_exists(FlightSettings.CONFIG_PATH)
+	var original_text: String = FileAccess.get_file_as_string(FlightSettings.CONFIG_PATH) if had_file else ""
+	var orig_master: float = FlightSettings.master_volume
+	var orig_motor: float = FlightSettings.motor_volume
+	var orig_mute: bool = FlightSettings.mute_audio
+
+	_hud.open_settings_overlay(false)
+	var overlay: Control = _hud.get_node_or_null("SettingsOverlay") as Control
+	var panel: SettingsPanel = overlay.find_child("SettingsPanel", true, false) as SettingsPanel if overlay != null else null
+	_check("HUD settings expose Audio tab controls", panel != null)
+	if panel != null:
+		panel.show_tab(SettingsPanel.TAB_AUDIO)
+		var master_slider := overlay.find_child("MasterVolumeSlider", true, false) as HSlider
+		var motor_slider := overlay.find_child("MotorVolumeSlider", true, false) as HSlider
+		var mute_check := overlay.find_child("MuteAudioCheck", true, false) as CheckBox
+		_check("Audio sliders and mute toggle present in HUD settings", master_slider != null and motor_slider != null and mute_check != null)
+		if master_slider != null and motor_slider != null and mute_check != null:
+			var old_master: float = master_slider.value
+			var old_motor: float = motor_slider.value
+			var old_mute: bool = mute_check.button_pressed
+			master_slider.value = 0.35
+			motor_slider.value = 0.65
+			mute_check.button_pressed = true
+			_check("Audio controls update FlightSettings live", is_equal_approx(FlightSettings.master_volume, 0.35) and is_equal_approx(FlightSettings.motor_volume, 0.65) and FlightSettings.mute_audio)
+			var cfg := ConfigFile.new()
+			var loaded_ok: bool = cfg.load(FlightSettings.CONFIG_PATH) == OK
+			_check("Audio settings persist to flight settings file", loaded_ok and is_equal_approx(float(cfg.get_value("audio", "master_volume", -1.0)), 0.35) and is_equal_approx(float(cfg.get_value("audio", "motor_volume", -1.0)), 0.65) and bool(cfg.get_value("audio", "mute", false)))
+			# Restore original values and file state.
+			master_slider.value = old_master
+			motor_slider.value = old_motor
+			mute_check.button_pressed = old_mute
+	_hud.close_settings_overlay()
+	FlightSettings.set_audio_settings(orig_master, orig_motor, orig_mute)
+	if had_file:
+		var f := FileAccess.open(FlightSettings.CONFIG_PATH, FileAccess.WRITE)
+		if f != null:
+			f.store_string(original_text)
+			f.close()
+	elif FileAccess.file_exists(FlightSettings.CONFIG_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(FlightSettings.CONFIG_PATH))
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -406,6 +520,10 @@ func _check(label: String, condition: bool) -> void:
 
 func _finish() -> void:
 	print("")
+	if _scene != null and is_instance_valid(_scene):
+		_scene.queue_free()
+		await process_frame
+		await process_frame
 	if _failures == 0:
 		print("SMOKE TEST PASSED (%d checks)" % _checks)
 		quit(0)

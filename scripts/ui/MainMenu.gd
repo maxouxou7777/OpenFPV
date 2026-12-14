@@ -287,6 +287,7 @@ func _build_settings_overlay() -> void:
 		FlightSettings.preset_index,
 		FlightSettings.camera_tilt_deg
 	)
+	_settings_panel.rates_changed.connect(_on_settings_rates_changed)
 	_settings_panel.preset_changed.connect(_on_settings_preset_changed)
 	_settings_panel.tilt_changed.connect(_on_settings_tilt_changed)
 
@@ -343,12 +344,18 @@ func _close_settings() -> void:
 		_settings_overlay.visible = false
 
 
+func _on_settings_rates_changed() -> void:
+	FlightSettings.save_to_disk()
+
+
 func _on_settings_preset_changed(index: int) -> void:
 	FlightSettings.preset_index = clampi(index, 0, QuadPhysics.DRONE_PRESETS.size() - 1)
+	FlightSettings.save_to_disk()
 
 
 func _on_settings_tilt_changed(degrees: float) -> void:
 	FlightSettings.camera_tilt_deg = clampf(degrees, 0.0, 60.0)
+	FlightSettings.save_to_disk()
 
 
 func _unhandled_input(event: InputEvent) -> void:

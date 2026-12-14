@@ -14,12 +14,16 @@ extends Node3D
 @onready var input_provider: InputProvider = $InputProvider
 @onready var quad: QuadPhysics = $Quad
 @onready var spawn_point: Marker3D = $SpawnPoint
+@onready var motor_audio: MotorAudio = $MotorAudio
 @onready var hud: FPVHud = $HUD
 
 
 func _ready() -> void:
 	_connect_signals()
 	_wire_quad()
+
+	if motor_audio != null:
+		motor_audio.setup(quad)
 
 	# HUD owns all UI; it only needs state getters from the quad / provider.
 	hud.setup(input_provider, quad, self)

@@ -68,6 +68,25 @@ automatically switches to it when no USB controller is connected.
 - Automatic fallback when no joystick is connected; switch manually with the
   device dropdown or `F2`.
 
+### Procedural Motor & Propeller Audio
+- `MotorAudio` (`scripts/audio/MotorAudio.gd`) synthesizes audio at runtime with
+  `AudioStreamGenerator`: four individual motor voices (one per physical motor),
+  harmonic partials, low-mid body tone, filtered airflow/prop-wash noise and
+  blade-slap modulation for fast descents and sharp maneuvers.
+- Size-aware acoustic profiles per drone preset expose clear parameters:
+  - base fundamental frequency + pitch range,
+  - final low-pass cutoff + harmonic/low-mid balance,
+  - blade-slap and turbulence amounts,
+  - motor/master gain, audio spool attack/release and per-motor detune.
+  - Tiny Whoop / 3" setups sound higher, crisper and spool faster; 5" freestyle
+    is balanced; 7" long-range shifts lower with heavier low-mid thump, darker
+    filtering and more blade slap.
+- Per-motor outputs drive average RPM plus subtle pitch/harmonic variation from
+  motor differentials during roll/pitch/yaw; the mix is soft-limited with `tanh`.
+- Silent when disarmed or paused, smooth spool-up when armed, with idle hum.
+- Audio controls in **Settings → Audio**: Master Volume, Motor Volume and Mute,
+  persisted with rates/preset/tilt in `user://openfpv_flight.cfg`.
+
 ### Freestyle Field & HUD
 - Natural daytime meadow: textured grass/dirt ground with a winding trail,
   procedural sky, warm sun, trees, rocks, bushes, grass tufts, matte launch pad,
@@ -151,6 +170,7 @@ scripts/
   ui/StickIndicator.gd       Compact white gimbal stick overlay widget
   ui/RateCurveGraph.gd       Live rate-curve preview
   ui/UiStyle.gd              Shared matte theme, fonts, colors, style boxes
+  audio/MotorAudio.gd        Procedural multi-motor/prop audio + size profiles
   world/TestArena.gd         Flight scene wiring, reset, preset/calibration handling
   world/ArenaDecor.gd        Meadow ground, launch mat, blocks, trees, shed, scatter
   world/ProceduralTextures.gd Runtime grass/dirt/concrete/metal/bark/carbon textures
@@ -187,10 +207,12 @@ godot --headless --path . --script res://tests/test_smoke.gd
 
 `test_rates.gd` checks the published Actual/Betaflight curve values, symmetry,
 clamping and monotonicity. `test_smoke.gd` checks the Main Menu (3D preview,
-buttons, Settings/About overlays), the natural field (no gates/lap logic,
+buttons, Settings/About overlays), device selector + functional channel mapping
++ 4-prompt auto-detect + Save/Discard, the natural field (no gates/lap logic,
 obstacles, meadow material), the stripped white OSD and pause/settings menu,
-plus Mode 1/2 mapping, hover thrust, motor/rate response, reset and calibration
-safety disarm.
+procedural motor audio profiles/silence/mute/activation, persisted audio
+controls, plus Mode 1/2 mapping, hover thrust, motor/rate response, reset and
+calibration safety disarm.
 
 ---
 
