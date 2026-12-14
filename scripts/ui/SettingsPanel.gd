@@ -20,6 +20,7 @@ const TAB_INPUT := 0
 const TAB_RATES := 1
 const TAB_DRONE := 2
 const TAB_AUDIO := 3
+const TAB_GRAPHICS := 4
 
 const AXIS_DISPLAY_NAMES: Array[String] = ["Roll", "Pitch", "Yaw"]
 const RATE_FIELDS_ACTUAL: Array[String] = ["Center", "Max Rate", "Expo"]
@@ -75,6 +76,21 @@ var _motor_volume_value: Label
 var _mute_check: CheckBox
 var _refreshing_audio: bool = false
 
+# Graphics tab.
+var _quality_option: OptionButton
+var _window_mode_option: OptionButton
+var _vsync_check: CheckBox
+var _fps_limit_option: OptionButton
+var _fov_slider: HSlider
+var _fov_value_label: Label
+var _graphics_tilt_slider: HSlider
+var _graphics_tilt_value_label: Label
+var _show_fps_check: CheckBox
+var _show_frame_time_check: CheckBox
+var _show_stick_overlay_check: CheckBox
+var _graphics_summary_label: Label
+var _refreshing_graphics: bool = false
+
 
 # ---------------------------------------------------------------------------
 # Setup / public API
@@ -99,6 +115,7 @@ func refresh_all() -> void:
 	_refresh_rate_fields()
 	_refresh_drone_ui()
 	_refresh_audio_ui()
+	_refresh_graphics_ui()
 	_show_tab(_current_tab)
 
 
@@ -167,15 +184,15 @@ func _build() -> void:
 	add_child(tabs_row)
 	var group := ButtonGroup.new()
 	group.allow_unpress = false
-	var tab_names: Array[String] = ["Input & Calibration", "Rates", "Drone Presets", "Audio"]
-	for i in 4:
+	var tab_names: Array[String] = ["Input & Calibration", "Rates", "Drone Presets", "Audio", "Graphics"]
+	for i in 5:
 		var button := Button.new()
 		button.name = "Tab%d" % i
 		button.text = tab_names[i]
 		button.button_group = group
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.custom_minimum_size = Vector2(0.0, 40.0)
-		UiStyle.make_segment_button(button, 16)
+		UiStyle.make_segment_button(button, 15)
 		button.pressed.connect(_on_tab_pressed.bind(i))
 		tabs_row.add_child(button)
 		_tabs.append(button)
@@ -193,11 +210,12 @@ func _build() -> void:
 	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(holder)
 
-	var pages: Array[VBoxContainer] = [
+	var pages: Array[Control] = [
 		_build_input_tab(),
 		_build_rates_tab(),
 		_build_drone_tab(),
 		_build_audio_tab(),
+		_build_graphics_tab(),
 	]
 	for page in pages:
 		page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -627,6 +645,165 @@ func _build_audio_tab() -> VBoxContainer:
 	return vbox
 
 
+func _build_graphics_tab() -> HBoxContainer:
+	var root := HBoxContainer.new()
+	root.name = "GraphicsTab"
+	root.add_theme_constant_override("separation", 22)
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 8)
+	root.add_child(left)
+
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 8)
+	root.add_child(right)
+
+	# ---- Quality & Display ------------------------------------------------
+	left.add_child(UiStyle.ui_label("Quality & Display", 19, UiStyle.COL_ACCENT_BRIGHT, true))
+	var display_card := _make_graphics_card()
+	left.add_child(display_card)
+	var display_rows := VBoxContainer.new()
+	display_rows.add_theme_constant_override("separation", 8)
+	display_card.add_child(display_rows)
+
+	_quality_option = _make_graphics_option_row(display_rows, "Quality preset", "QualityOption")
+	for q_name in FlightSettings.QUALITY_NAMES:
+		_quality_option.add_item(q_name)
+	_quality_option.item_selected.connect(_on_quality_selected)
+
+	_window_mode_option = _make_graphics_option_row(display_rows, "Window mode", "WindowModeOption")
+	for w_name in FlightSettings.WINDOW_MODE_NAMES:
+		_window_mode_option.add_item(w_name)
+	_window_mode_option.item_selected.connect(_on_window_mode_selected)
+
+	_vsync_check = _make_graphics_check("V-Sync", "VSyncCheck")
+	_vsync_check.tooltip_text = "Sync frame presentation to the display refresh rate (Off / On)."
+	_vsync_check.toggled.connect(_on_vsync_toggled)
+	display_rows.add_child(_vsync_check)
+
+	_fps_limit_option = _make_graphics_option_row(display_rows, "FPS limit", "FpsLimitOption")
+	for f_name in FlightSettings.FPS_LIMIT_NAMES:
+		_fps_limit_option.add_item(f_name)
+	_fps_limit_option.item_selected.connect(_on_fps_limit_selected)
+
+	_graphics_summary_label = UiStyle.ui_label("", 14, UiStyle.COL_DIM)
+	_graphics_summary_label.name = "GraphicsSummaryLabel"
+	_graphics_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(_graphics_summary_label)
+
+	# ---- Camera & Visuals -------------------------------------------------
+	left.add_child(UiStyle.ui_label("Camera & Visuals", 19, UiStyle.COL_ACCENT_BRIGHT, true))
+	var camera_card := _make_graphics_card()
+	left.add_child(camera_card)
+	var camera_rows := VBoxContainer.new()
+	camera_rows.add_theme_constant_override("separation", 8)
+	camera_card.add_child(camera_rows)
+
+	_fov_value_label = UiStyle.ui_label("100°", 16, UiStyle.COL_ACCENT_BRIGHT, true)
+	_fov_slider = _make_graphics_slider_row(camera_rows, "FPV Field of View", "FovSlider", _fov_value_label, FlightSettings.FOV_MIN_DEG, FlightSettings.FOV_MAX_DEG, 1.0)
+	_fov_slider.value_changed.connect(_on_fov_changed)
+
+	_graphics_tilt_value_label = UiStyle.ui_label("25°", 16, UiStyle.COL_ACCENT_BRIGHT, true)
+	_graphics_tilt_slider = _make_graphics_slider_row(camera_rows, "Camera Tilt", "GraphicsTiltSlider", _graphics_tilt_value_label, 0.0, 60.0, 1.0)
+	_graphics_tilt_slider.value_changed.connect(_on_graphics_tilt_changed)
+
+	# ---- OSD & Telemetry --------------------------------------------------
+	right.add_child(UiStyle.ui_label("Performance & OSD Telemetry", 19, UiStyle.COL_ACCENT_BRIGHT, true))
+	var osd_card := _make_graphics_card()
+	right.add_child(osd_card)
+	var osd_rows := VBoxContainer.new()
+	osd_rows.add_theme_constant_override("separation", 8)
+	osd_card.add_child(osd_rows)
+
+	_show_fps_check = _make_graphics_check("Show FPS counter", "ShowFpsCheck")
+	_show_fps_check.tooltip_text = "Display a minimal white FPS readout in the flight OSD."
+	_show_fps_check.toggled.connect(_on_show_fps_toggled)
+	osd_rows.add_child(_show_fps_check)
+
+	_show_frame_time_check = _make_graphics_check("Show frame time / latency (ms)", "ShowFrameTimeCheck")
+	_show_frame_time_check.tooltip_text = "Display smoothed frame time in milliseconds in the flight OSD."
+	_show_frame_time_check.toggled.connect(_on_show_frame_time_toggled)
+	osd_rows.add_child(_show_frame_time_check)
+
+	_show_stick_overlay_check = _make_graphics_check("Show stick overlay in flight", "ShowStickOverlayCheck")
+	_show_stick_overlay_check.tooltip_text = "Show or hide the compact white gimbal overlay in flight."
+	_show_stick_overlay_check.toggled.connect(_on_show_stick_overlay_toggled)
+	osd_rows.add_child(_show_stick_overlay_check)
+
+	var osd_hint := UiStyle.ui_label("FPS and frame time appear as crisp white text with a dark outline in the top-right corner of the flight OSD. No panels or boxes are added.", 14, UiStyle.COL_DIM)
+	osd_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(osd_hint)
+
+	var persist_hint := UiStyle.ui_label("Display, quality, FOV and OSD toggles apply live and persist automatically. Camera Tilt stays synced with the Drone tab and flight settings.", 14, UiStyle.COL_DIM)
+	persist_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(persist_hint)
+
+	return root
+
+
+func _make_graphics_card() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.075, 0.095, 0.105, 0.70), Color(0.86, 0.91, 0.87, 0.14), 1, 4, Vector4(18, 14, 18, 14)))
+	return panel
+
+
+func _make_graphics_option_row(parent: VBoxContainer, label_text: String, option_name: String) -> OptionButton:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	parent.add_child(row)
+	var title := UiStyle.ui_label(label_text, 16, UiStyle.COL_TEXT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(title)
+	var option := OptionButton.new()
+	option.name = option_name
+	option.focus_mode = Control.FOCUS_NONE
+	option.custom_minimum_size = Vector2(215.0, 34.0)
+	option.add_theme_font_override("font", UiStyle.font_semi())
+	option.add_theme_font_size_override("font_size", 16)
+	row.add_child(option)
+	return option
+
+
+func _make_graphics_slider_row(parent: VBoxContainer, label_text: String, slider_name: String, value_label: Label, min_value: float, max_value: float, step: float) -> HSlider:
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
+	parent.add_child(header)
+	var title := UiStyle.ui_label(label_text, 16, UiStyle.COL_TEXT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	header.add_child(value_label)
+	var slider := HSlider.new()
+	slider.name = slider_name
+	slider.min_value = min_value
+	slider.max_value = max_value
+	slider.step = step
+	slider.focus_mode = Control.FOCUS_NONE
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.custom_minimum_size = Vector2(0.0, 24.0)
+	parent.add_child(slider)
+	return slider
+
+
+func _make_graphics_check(text: String, node_name: String) -> CheckBox:
+	var check := CheckBox.new()
+	check.name = node_name
+	check.text = text
+	check.focus_mode = Control.FOCUS_NONE
+	check.custom_minimum_size = Vector2(0.0, 34.0)
+	check.add_theme_font_override("font", UiStyle.font_semi())
+	check.add_theme_font_size_override("font_size", 16)
+	check.add_theme_color_override("font_color", UiStyle.COL_TEXT)
+	check.add_theme_color_override("font_hover_color", Color.WHITE)
+	check.add_theme_color_override("font_pressed_color", UiStyle.COL_ACCENT_BRIGHT)
+	return check
+
+
 # ---------------------------------------------------------------------------
 # Input / channel refresh helpers
 # ---------------------------------------------------------------------------
@@ -831,7 +1008,58 @@ func _refresh_drone_ui() -> void:
 	_preset_option.select(clampi(preset_index, 0, _preset_option.item_count - 1))
 	_tilt_slider.set_value_no_signal(clampf(camera_tilt_deg, 0.0, 60.0))
 	_tilt_value_label.text = "%d°" % roundi(camera_tilt_deg)
+	if _graphics_tilt_slider != null:
+		_graphics_tilt_slider.set_value_no_signal(clampf(camera_tilt_deg, 0.0, 60.0))
+		_graphics_tilt_value_label.text = "%d°" % roundi(camera_tilt_deg)
 	_refresh_preset_info()
+
+
+func _refresh_graphics_ui() -> void:
+	if _quality_option == null:
+		return
+	_refreshing_graphics = true
+	_quality_option.select(clampi(FlightSettings.quality_preset, 0, _quality_option.item_count - 1))
+	_window_mode_option.select(clampi(FlightSettings.window_mode, 0, _window_mode_option.item_count - 1))
+	_vsync_check.set_pressed_no_signal(FlightSettings.vsync_enabled)
+	var fps_idx: int = FlightSettings.FPS_LIMIT_OPTIONS.find(int(FlightSettings.fps_limit))
+	if fps_idx < 0:
+		fps_idx = 0
+	_fps_limit_option.select(fps_idx)
+	_fov_slider.set_value_no_signal(clampf(FlightSettings.camera_fov_deg, FlightSettings.FOV_MIN_DEG, FlightSettings.FOV_MAX_DEG))
+	_fov_value_label.text = "%d°" % roundi(FlightSettings.camera_fov_deg)
+	_graphics_tilt_slider.set_value_no_signal(clampf(camera_tilt_deg, 0.0, 60.0))
+	_graphics_tilt_value_label.text = "%d°" % roundi(camera_tilt_deg)
+	if _tilt_slider != null:
+		_tilt_slider.set_value_no_signal(clampf(camera_tilt_deg, 0.0, 60.0))
+		_tilt_value_label.text = "%d°" % roundi(camera_tilt_deg)
+	_show_fps_check.set_pressed_no_signal(FlightSettings.show_fps_counter)
+	_show_frame_time_check.set_pressed_no_signal(FlightSettings.show_frame_time)
+	_show_stick_overlay_check.set_pressed_no_signal(FlightSettings.show_stick_overlay)
+	_refresh_graphics_summary()
+	_refreshing_graphics = false
+
+
+func _refresh_graphics_summary() -> void:
+	if _graphics_summary_label == null:
+		return
+	var p: Dictionary = FlightSettings.quality_profile()
+	var msaa_names: Array[String] = ["Off", "2x", "4x", "8x"]
+	var msaa_text: String = msaa_names[clampi(int(p["msaa_3d"]), 0, msaa_names.size() - 1)]
+	var split_names: Array[String] = ["1 split", "2 splits", "4 splits", "4 splits"]
+	var split_text: String = split_names[clampi(int(p["shadow_mode"]), 0, split_names.size() - 1)]
+	var on_off := func(v: bool) -> String: return "On" if v else "Off"
+	_graphics_summary_label.text = (
+		"Render scale %d%%  ·  MSAA %s  ·  Shadows %d m / %s\nSSAO %s  ·  Glow %s  ·  SDFGI %s  ·  Volumetric Fog %s" % [
+			roundi(float(p["render_scale"]) * 100.0),
+			msaa_text,
+			roundi(float(p["shadow_distance"])),
+			split_text,
+			on_off.call(bool(p["ssao_enabled"])),
+			on_off.call(bool(p["glow_enabled"])),
+			on_off.call(bool(p["sdfgi_enabled"])),
+			on_off.call(bool(p["volumetric_fog_enabled"])),
+		]
+	)
 
 
 func _refresh_audio_ui() -> void:
@@ -906,6 +1134,8 @@ func _show_tab(index: int) -> void:
 		_update_live_channels()
 	elif _current_tab == TAB_AUDIO:
 		_refresh_audio_ui()
+	elif _current_tab == TAB_GRAPHICS:
+		_refresh_graphics_ui()
 
 
 func _on_device_selected(index: int) -> void:
@@ -1031,9 +1261,82 @@ func _on_preset_selected(index: int) -> void:
 
 
 func _on_tilt_slider_changed(value: float) -> void:
-	camera_tilt_deg = clampf(value, 0.0, 60.0)
-	_tilt_value_label.text = "%d°" % roundi(camera_tilt_deg)
-	tilt_changed.emit(camera_tilt_deg)
+	_set_camera_tilt(value)
+
+
+func _on_graphics_tilt_changed(value: float) -> void:
+	if _refreshing_graphics:
+		return
+	_set_camera_tilt(value)
+
+
+func _set_camera_tilt(value: float) -> void:
+	var clamped: float = clampf(value, 0.0, 60.0)
+	camera_tilt_deg = clamped
+	FlightSettings.camera_tilt_deg = clamped
+	FlightSettings.save_to_disk()
+	if _tilt_slider != null:
+		_tilt_slider.set_value_no_signal(clamped)
+		_tilt_value_label.text = "%d°" % roundi(clamped)
+	if _graphics_tilt_slider != null:
+		_graphics_tilt_slider.set_value_no_signal(clamped)
+		_graphics_tilt_value_label.text = "%d°" % roundi(clamped)
+	tilt_changed.emit(clamped)
+
+
+# ---------------------------------------------------------------------------
+# Graphics tab handlers
+# ---------------------------------------------------------------------------
+
+func _on_quality_selected(index: int) -> void:
+	if _refreshing_graphics:
+		return
+	FlightSettings.update_quality_preset(index)
+	_refresh_graphics_summary()
+
+
+func _on_window_mode_selected(index: int) -> void:
+	if _refreshing_graphics:
+		return
+	FlightSettings.update_window_mode(index)
+
+
+func _on_vsync_toggled(pressed: bool) -> void:
+	if _refreshing_graphics:
+		return
+	FlightSettings.update_vsync(pressed)
+
+
+func _on_fps_limit_selected(index: int) -> void:
+	if _refreshing_graphics:
+		return
+	var limit: int = FlightSettings.FPS_LIMIT_OPTIONS[clampi(index, 0, FlightSettings.FPS_LIMIT_OPTIONS.size() - 1)]
+	FlightSettings.update_fps_limit(limit)
+
+
+func _on_fov_changed(value: float) -> void:
+	if _refreshing_graphics:
+		return
+	FlightSettings.update_camera_fov(value)
+	_fov_value_label.text = "%d°" % roundi(FlightSettings.camera_fov_deg)
+
+
+func _on_show_fps_toggled(pressed: bool) -> void:
+	if _refreshing_graphics:
+		return
+	FlightSettings.update_show_fps(pressed)
+
+
+func _on_show_frame_time_toggled(pressed: bool) -> void:
+	if _refreshing_graphics:
+		return
+	FlightSettings.update_show_frame_time(pressed)
+
+
+func _on_show_stick_overlay_toggled(pressed: bool) -> void:
+	if _refreshing_graphics:
+		return
+	FlightSettings.update_show_stick_overlay(pressed)
 
 
 func _on_master_volume_changed(value: float) -> void:

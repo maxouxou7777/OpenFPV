@@ -4,13 +4,13 @@ extends CanvasLayer
 ##
 ## Kept on screen:
 ##   * top-left  : battery voltage (pack + per-cell)
-##   * top-right : speed in km/h
+##   * top-right : speed in km/h, optional FPS counter and frame time (ms)
 ##   * top-center: ARMED / DISARMED status
 ##   * bottom    : optional compact white stick overlay
 ##
 ## ESC opens a matte pause menu with Resume, Settings and Main Menu. Settings
-## reuses the shared tabbed SettingsPanel (Input & Calibration, Rates, Drone
-## Presets). There are no panels behind the OSD and no race/lap/onboarding UI.
+## reuses the shared tabbed SettingsPanel. There are no panels behind the OSD
+## and no race/lap/onboarding UI.
 
 signal drone_preset_changed(preset_index: int)
 
@@ -26,6 +26,8 @@ var _battery_value: Label
 var _battery_cell_label: Label
 var _speed_value: Label
 var _speed_unit_label: Label
+var _fps_label: Label
+var _frame_time_label: Label
 var _arm_label: Label
 var _stick_left: StickIndicator
 var _stick_right: StickIndicator
@@ -42,6 +44,8 @@ var _was_armed: bool = false
 var _hud_visible: bool = true
 var _sticks_visible: bool = true
 var _settings_from_pause: bool = false
+var _frame_time_ms: float = 0.0
+var _fps_smoothed: float = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -73,9 +77,11 @@ func setup(provider: InputProvider, quad_node: QuadPhysics, arena_node: Node) ->
 	_connect_signals()
 	_ui_built = true
 	_was_armed = quad.is_armed()
+	_sticks_visible = FlightSettings.show_stick_overlay
 	_update_arm_ui()
 	_update_telemetry()
 	_update_sticks()
+	_refresh_osd_graphics_state()
 	_refresh_sticks_visibility()
 
 
@@ -100,7 +106,7 @@ func _create_wizard() -> void:
 # Per-frame updates
 # ---------------------------------------------------------------------------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not _ui_built or input_provider == null or quad == null:
 		return
 	var armed: bool = quad.is_armed()
@@ -109,6 +115,11 @@ func _process(_delta: float) -> void:
 		_update_arm_ui()
 	_update_telemetry()
 	_update_sticks()
+	_update_performance_telemetry(delta)
+	_refresh_osd_graphics_state()
+	if _sticks_visible != FlightSettings.show_stick_overlay:
+		_sticks_visible = FlightSettings.show_stick_overlay
+		_refresh_sticks_visibility()
 
 
 # ---------------------------------------------------------------------------
@@ -284,6 +295,35 @@ func _build_osd() -> void:
 	_speed_unit_label.offset_right = -30.0
 	_speed_unit_label.offset_bottom = 82.0
 
+	# Optional minimal performance readouts (top-right, below speed).
+	_fps_label = UiStyle.make_osd_label("0 FPS", 20)
+	_fps_label.name = "FpsLabel"
+	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_fps_label.visible = false
+	_root.add_child(_fps_label)
+	_fps_label.anchor_left = 1.0
+	_fps_label.anchor_top = 0.0
+	_fps_label.anchor_right = 1.0
+	_fps_label.anchor_bottom = 0.0
+	_fps_label.offset_left = -260.0
+	_fps_label.offset_top = 92.0
+	_fps_label.offset_right = -30.0
+	_fps_label.offset_bottom = 116.0
+
+	_frame_time_label = UiStyle.make_osd_label("0.0 ms", 16)
+	_frame_time_label.name = "FrameTimeLabel"
+	_frame_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_frame_time_label.visible = false
+	_root.add_child(_frame_time_label)
+	_frame_time_label.anchor_left = 1.0
+	_frame_time_label.anchor_top = 0.0
+	_frame_time_label.anchor_right = 1.0
+	_frame_time_label.anchor_bottom = 0.0
+	_frame_time_label.offset_left = -260.0
+	_frame_time_label.offset_top = 116.0
+	_frame_time_label.offset_right = -30.0
+	_frame_time_label.offset_bottom = 138.0
+
 	# Arm state (top-center).
 	_arm_label = UiStyle.make_osd_label("DISARMED", 28)
 	_arm_label.name = "ArmStatus"
@@ -394,9 +434,9 @@ func _build_pause_menu() -> void:
 
 	_sticks_toggle_button = Button.new()
 	_sticks_toggle_button.name = "StickOverlayToggle"
-	_sticks_toggle_button.text = "Stick Overlay: On"
+	_sticks_toggle_button.text = "Stick Overlay: %s" % ("On" if FlightSettings.show_stick_overlay else "Off")
 	_sticks_toggle_button.toggle_mode = true
-	_sticks_toggle_button.button_pressed = true
+	_sticks_toggle_button.button_pressed = FlightSettings.show_stick_overlay
 	_sticks_toggle_button.custom_minimum_size = Vector2(0.0, 40.0)
 	UiStyle.apply_small_button(_sticks_toggle_button, 15)
 	_sticks_toggle_button.toggled.connect(_on_sticks_toggled)
@@ -535,6 +575,27 @@ func _refresh_sticks_visibility() -> void:
 		_sticks_toggle_button.text = "Stick Overlay: %s" % ("On" if _sticks_visible else "Off")
 
 
+func _refresh_osd_graphics_state() -> void:
+	if _fps_label != null:
+		_fps_label.visible = FlightSettings.show_fps_counter
+	if _frame_time_label != null:
+		_frame_time_label.visible = FlightSettings.show_frame_time
+
+
+func _update_performance_telemetry(delta: float) -> void:
+	var frame_ms: float = delta * 1000.0
+	if frame_ms > 0.0 and frame_ms < 1000.0:
+		if _frame_time_ms <= 0.0:
+			_frame_time_ms = frame_ms
+		else:
+			_frame_time_ms = lerpf(_frame_time_ms, frame_ms, 0.12)
+		_fps_smoothed = 1000.0 / maxf(0.001, _frame_time_ms)
+	if _fps_label != null and FlightSettings.show_fps_counter:
+		_fps_label.text = "%d FPS" % roundi(_fps_smoothed)
+	if _frame_time_label != null and FlightSettings.show_frame_time:
+		_frame_time_label.text = "%.1f ms" % _frame_time_ms
+
+
 # ---------------------------------------------------------------------------
 # Handlers
 # ---------------------------------------------------------------------------
@@ -552,6 +613,8 @@ func _on_main_menu_pressed() -> void:
 
 func _on_sticks_toggled(pressed: bool) -> void:
 	_sticks_visible = pressed
+	if FlightSettings.show_stick_overlay != pressed:
+		FlightSettings.update_show_stick_overlay(pressed)
 	_refresh_sticks_visibility()
 
 

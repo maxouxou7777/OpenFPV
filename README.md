@@ -87,14 +87,28 @@ automatically switches to it when no USB controller is connected.
 - Audio controls in **Settings → Audio**: Master Volume, Motor Volume and Mute,
   persisted with rates/preset/tilt in `user://openfpv_flight.cfg`.
 
+### Graphics & Display Settings
+- **Settings → Graphics** tab styled with the same matte slate/sage theme and
+  persisted automatically to `user://openfpv_flight.cfg`.
+- **Quality presets:** Low / Medium / High control render scale, MSAA 3D,
+  directional shadow mode/distance/atlas size, SSAO intensity and environment
+  effects (with profile hooks for SDFGI / glow / volumetric fog).
+- **Display & frame pacing:** Windowed / Borderless Fullscreen / Fullscreen,
+  V-Sync Off / On, and FPS limits Uncapped / 60 / 120 / 144 / 240.
+- **Camera & visuals:** FPV Field of View (85°–130°) and Camera Tilt synced with
+  the Drone tab and flight settings.
+- **Performance & OSD telemetry toggles:** Show FPS counter, Show frame time /
+  latency (ms), and Show stick overlay in flight.
+
 ### Freestyle Field & HUD
 - Natural daytime meadow: textured grass/dirt ground with a winding trail,
   procedural sky, warm sun, trees, rocks, bushes, grass tufts, matte launch pad,
   concrete blocks and a small open corrugated-metal shed to fly through.
 - Free flight only — no race gates, lap timer or checkpoint logic.
 - Minimal white Betaflight-style OSD with dark text outlines: battery voltage +
-  per-cell voltage, speed in km/h, ARMED / DISARMED status and an optional
-  compact white stick overlay.
+  per-cell voltage, speed in km/h, ARMED / DISARMED status, an optional
+  compact white stick overlay, and optional crisp FPS / frame-time (ms)
+  readouts in the top-right corner with no panels or boxes.
 - `Esc` opens a matte pause menu with Resume, Settings and Main Menu. Settings
   reuses the same tabbed Input & Calibration / Rates / Drone Presets panel.
 
@@ -211,8 +225,10 @@ buttons, Settings/About overlays), device selector + functional channel mapping
 + 4-prompt auto-detect + Save/Discard, the natural field (no gates/lap logic,
 obstacles, meadow material), the stripped white OSD and pause/settings menu,
 procedural motor audio profiles/silence/mute/activation, persisted audio
-controls, plus Mode 1/2 mapping, hover thrust, motor/rate response, reset and
-calibration safety disarm.
+controls, Graphics & Display controls (quality profiles, window/V-Sync/FPS
+limit, FOV/tilt sync, OSD telemetry toggles, live application and disk
+persistence), plus Mode 1/2 mapping, hover thrust, motor/rate response, reset
+and calibration safety disarm.
 
 ---
 

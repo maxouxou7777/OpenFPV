@@ -27,6 +27,7 @@ func _ready() -> void:
 
 	# HUD owns all UI; it only needs state getters from the quad / provider.
 	hud.setup(input_provider, quad, self)
+	FlightSettings.apply_graphics_settings(self)
 
 	_sync_input_hover()
 	input_provider.reset_transient_state()

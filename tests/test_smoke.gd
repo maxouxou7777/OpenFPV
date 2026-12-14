@@ -59,6 +59,7 @@ func _run() -> void:
 	await _test_motor_audio()
 	_test_pause_and_settings()
 	await _test_audio_settings()
+	await _test_graphics_settings()
 	await _finish()
 
 
@@ -95,10 +96,16 @@ func _test_main_menu() -> void:
 	var settings_overlay := menu.get_node_or_null("SettingsOverlay") as Control
 	_check("Settings overlay opens", settings_overlay != null and settings_overlay.visible)
 	var panel := settings_overlay.find_child("SettingsPanel", true, false) as SettingsPanel if settings_overlay != null else null
-	_check("Settings panel has Input/Rates/Drone/Audio tabs", panel != null and panel.get_node_or_null("TabBar/Tab0") != null and panel.get_node_or_null("TabBar/Tab1") != null and panel.get_node_or_null("TabBar/Tab2") != null and panel.get_node_or_null("TabBar/Tab3") != null)
+	_check("Settings panel has Input/Rates/Drone/Audio/Graphics tabs", panel != null and panel.get_node_or_null("TabBar/Tab0") != null and panel.get_node_or_null("TabBar/Tab1") != null and panel.get_node_or_null("TabBar/Tab2") != null and panel.get_node_or_null("TabBar/Tab3") != null and panel.get_node_or_null("TabBar/Tab4") != null)
 	if panel != null:
 		panel.show_tab(SettingsPanel.TAB_AUDIO)
 		_check("Audio controls exist (Master Volume, Motor Volume, Mute)", settings_overlay.find_child("MasterVolumeSlider", true, false) != null and settings_overlay.find_child("MotorVolumeSlider", true, false) != null and settings_overlay.find_child("MuteAudioCheck", true, false) != null)
+		panel.show_tab(SettingsPanel.TAB_GRAPHICS)
+		var graphics_controls_ok: bool = true
+		for node_name in ["QualityOption", "WindowModeOption", "VSyncCheck", "FpsLimitOption", "FovSlider", "GraphicsTiltSlider", "ShowFpsCheck", "ShowFrameTimeCheck", "ShowStickOverlayCheck"]:
+			if settings_overlay.find_child(node_name, true, false) == null:
+				graphics_controls_ok = false
+		_check("Graphics & Display controls exist", graphics_controls_ok)
 		panel.show_tab(SettingsPanel.TAB_INPUT)
 	_check("Device selector exists", settings_overlay != null and settings_overlay.find_child("DeviceSelector", true, false) != null)
 	var device_option := settings_overlay.find_child("DeviceSelector", true, false) as OptionButton if settings_overlay != null else null
@@ -491,6 +498,129 @@ func _test_audio_settings() -> void:
 			mute_check.button_pressed = old_mute
 	_hud.close_settings_overlay()
 	FlightSettings.set_audio_settings(orig_master, orig_motor, orig_mute)
+	if had_file:
+		var f := FileAccess.open(FlightSettings.CONFIG_PATH, FileAccess.WRITE)
+		if f != null:
+			f.store_string(original_text)
+			f.close()
+	elif FileAccess.file_exists(FlightSettings.CONFIG_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(FlightSettings.CONFIG_PATH))
+
+
+func _test_graphics_settings() -> void:
+	var had_file: bool = FileAccess.file_exists(FlightSettings.CONFIG_PATH)
+	var original_text: String = FileAccess.get_file_as_string(FlightSettings.CONFIG_PATH) if had_file else ""
+	var orig_quality: int = FlightSettings.quality_preset
+	var orig_window: int = FlightSettings.window_mode
+	var orig_vsync: bool = FlightSettings.vsync_enabled
+	var orig_fps_limit: int = FlightSettings.fps_limit
+	var orig_fov: float = FlightSettings.camera_fov_deg
+	var orig_show_fps: bool = FlightSettings.show_fps_counter
+	var orig_show_frame: bool = FlightSettings.show_frame_time
+	var orig_show_sticks: bool = FlightSettings.show_stick_overlay
+	var orig_tilt: float = FlightSettings.camera_tilt_deg
+
+	# Profiles expose all required quality knobs and scale sensibly.
+	var low: Dictionary = FlightSettings.QUALITY_PROFILES[FlightSettings.QualityPreset.LOW]
+	var high: Dictionary = FlightSettings.QUALITY_PROFILES[FlightSettings.QualityPreset.HIGH]
+	var profile_keys_ok: bool = true
+	for key in ["render_scale", "msaa_3d", "shadow_distance", "shadow_mode", "sdfgi_enabled", "glow_enabled", "volumetric_fog_enabled", "ssao_enabled"]:
+		if not low.has(key) or not high.has(key):
+			profile_keys_ok = false
+	_check("Quality profiles expose shadow/MSAA/environment/render-scale keys", profile_keys_ok)
+	_check("High quality exceeds Low in shadows, MSAA and render scale", float(high["render_scale"]) > float(low["render_scale"]) and int(high["msaa_3d"]) > int(low["msaa_3d"]) and float(high["shadow_distance"]) > float(low["shadow_distance"]) and int(high["shadow_mode"]) > int(low["shadow_mode"]))
+
+	_hud.open_settings_overlay(false)
+	var overlay: Control = _hud.get_node_or_null("SettingsOverlay") as Control
+	var panel: SettingsPanel = overlay.find_child("SettingsPanel", true, false) as SettingsPanel if overlay != null else null
+	_check("HUD settings expose Graphics tab", panel != null)
+	if panel == null or overlay == null:
+		_hud.close_settings_overlay()
+		return
+	panel.show_tab(SettingsPanel.TAB_GRAPHICS)
+
+	var quality_option := overlay.find_child("QualityOption", true, false) as OptionButton
+	var window_option := overlay.find_child("WindowModeOption", true, false) as OptionButton
+	var vsync_check := overlay.find_child("VSyncCheck", true, false) as CheckBox
+	var fps_option := overlay.find_child("FpsLimitOption", true, false) as OptionButton
+	var fov_slider := overlay.find_child("FovSlider", true, false) as HSlider
+	var tilt_slider := overlay.find_child("GraphicsTiltSlider", true, false) as HSlider
+	var show_fps_check := overlay.find_child("ShowFpsCheck", true, false) as CheckBox
+	var show_frame_check := overlay.find_child("ShowFrameTimeCheck", true, false) as CheckBox
+	var show_sticks_check := overlay.find_child("ShowStickOverlayCheck", true, false) as CheckBox
+	_check("Graphics controls present in HUD settings", quality_option != null and window_option != null and vsync_check != null and fps_option != null and fov_slider != null and tilt_slider != null and show_fps_check != null and show_frame_check != null and show_sticks_check != null)
+	if quality_option == null or window_option == null or vsync_check == null or fps_option == null or fov_slider == null or tilt_slider == null or show_fps_check == null or show_frame_check == null or show_sticks_check == null:
+		_hud.close_settings_overlay()
+		return
+
+	_check("Quality options are Low/Medium/High", quality_option.item_count == 3 and quality_option.get_item_text(0) == "Low" and quality_option.get_item_text(1) == "Medium" and quality_option.get_item_text(2) == "High")
+	_check("Window mode options are Windowed/Borderless Fullscreen/Fullscreen", window_option.item_count == 3 and window_option.get_item_text(0) == "Windowed" and window_option.get_item_text(1) == "Borderless Fullscreen" and window_option.get_item_text(2) == "Fullscreen")
+	_check("FPS limits are Uncapped/60/120/144/240", fps_option.item_count == 5 and fps_option.get_item_text(0) == "Uncapped" and fps_option.get_item_text(1) == "60" and fps_option.get_item_text(2) == "120" and fps_option.get_item_text(3) == "144" and fps_option.get_item_text(4) == "240")
+	_check("FOV slider range is 85..130", is_equal_approx(fov_slider.min_value, 85.0) and is_equal_approx(fov_slider.max_value, 130.0))
+
+	var sun := _scene.get_node_or_null("Sun") as DirectionalLight3D
+	var env_node := _scene.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	var cam := _scene.get_node_or_null("Quad/FPVCamera") as Camera3D
+
+	# Live quality preset change -> viewport / shadow / environment.
+	quality_option.select(0)
+	quality_option.item_selected.emit(0)
+	_check("Quality preset updates FlightSettings", FlightSettings.quality_preset == FlightSettings.QualityPreset.LOW)
+	_check("Quality applies render scale and MSAA live", is_equal_approx(root.scaling_3d_scale, float(low["render_scale"])) and root.msaa_3d == int(low["msaa_3d"]))
+	_check("Quality applies directional shadow distance live", sun != null and is_equal_approx(sun.directional_shadow_max_distance, float(low["shadow_distance"])))
+	_check("Quality applies environment effects live", env_node != null and env_node.environment != null and env_node.environment.ssao_enabled == bool(low["ssao_enabled"]) and env_node.environment.glow_enabled == bool(low["glow_enabled"]))
+
+	# Window mode, V-Sync, FPS limit.
+	window_option.select(1)
+	window_option.item_selected.emit(1)
+	_check("Window mode updates and persists", FlightSettings.window_mode == FlightSettings.WindowModeSetting.BORDERLESS_FULLSCREEN)
+	vsync_check.button_pressed = false
+	_check("V-Sync toggle updates FlightSettings", not FlightSettings.vsync_enabled)
+	fps_option.select(2)
+	fps_option.item_selected.emit(2)
+	_check("FPS limit applies live", FlightSettings.fps_limit == 120 and Engine.max_fps == 120)
+
+	# FOV and camera tilt synced live.
+	fov_slider.value = 118.0
+	_check("FOV slider updates settings and camera live", is_equal_approx(FlightSettings.camera_fov_deg, 118.0) and cam != null and is_equal_approx(cam.fov, 118.0))
+	tilt_slider.value = 38.0
+	_check("Camera tilt synced with flight settings and quad", is_equal_approx(FlightSettings.camera_tilt_deg, 38.0) and is_equal_approx(_quad.camera_tilt_deg, 38.0))
+	if panel._tilt_slider != null:
+		_check("Drone tab camera tilt slider stays synced", is_equal_approx(panel._tilt_slider.value, 38.0))
+
+	# OSD telemetry toggles live.
+	show_fps_check.button_pressed = true
+	show_frame_check.button_pressed = true
+	show_sticks_check.button_pressed = false
+	await process_frame
+	await process_frame
+	_check("FPS counter and frame time OSD labels appear when enabled", _hud._fps_label.visible and _hud._frame_time_label.visible and _hud._fps_label.text.contains("FPS") and _hud._frame_time_label.text.contains("ms"))
+	_check("Stick overlay hides when disabled", not _hud._stick_left.visible and not _hud._stick_right.visible)
+
+	# Persistence to disk.
+	var cfg := ConfigFile.new()
+	var loaded_ok: bool = cfg.load(FlightSettings.CONFIG_PATH) == OK
+	_check("Graphics settings persist to disk", loaded_ok and int(cfg.get_value("graphics", "quality_preset", -1)) == 0 and int(cfg.get_value("graphics", "window_mode", -1)) == 1 and bool(cfg.get_value("graphics", "vsync", true)) == false and int(cfg.get_value("graphics", "fps_limit", -1)) == 120 and is_equal_approx(float(cfg.get_value("graphics", "camera_fov_deg", 0.0)), 118.0) and bool(cfg.get_value("graphics", "show_fps_counter", false)) and bool(cfg.get_value("graphics", "show_frame_time", false)) and bool(cfg.get_value("graphics", "show_stick_overlay", true)) == false)
+
+	_hud.close_settings_overlay()
+
+	# Restore original settings and persisted file state.
+	FlightSettings.quality_preset = orig_quality
+	FlightSettings.window_mode = orig_window
+	FlightSettings.vsync_enabled = orig_vsync
+	FlightSettings.fps_limit = orig_fps_limit
+	FlightSettings.camera_fov_deg = orig_fov
+	FlightSettings.show_fps_counter = orig_show_fps
+	FlightSettings.show_frame_time = orig_show_frame
+	FlightSettings.show_stick_overlay = orig_show_sticks
+	FlightSettings.camera_tilt_deg = orig_tilt
+	_quad.set_camera_tilt(orig_tilt)
+	FlightSettings.apply_graphics_settings()
+	_hud._sticks_visible = orig_show_sticks
+	_hud._refresh_sticks_visibility()
+	_hud._refresh_osd_graphics_state()
+	await process_frame
+	await process_frame
 	if had_file:
 		var f := FileAccess.open(FlightSettings.CONFIG_PATH, FileAccess.WRITE)
 		if f != null:

@@ -42,6 +42,7 @@ func _ready() -> void:
 	_build_about_overlay()
 	_build_settings_overlay()
 	_create_wizard()
+	FlightSettings.apply_graphics_settings(self)
 	_ui_built = true
 
 
