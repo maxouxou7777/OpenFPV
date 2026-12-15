@@ -1,5 +1,5 @@
 extends SceneTree
-## Headless unit tests for BetaflightRates.gd.
+## Headless unit tests for BetaflightRates.gd
 ## Run with:
 ##   godot --headless --path . --script res://tests/test_rates.gd
 
