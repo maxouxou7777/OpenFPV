@@ -3,6 +3,7 @@ extends SceneTree
 ## Run with:
 ##   godot --headless --path . --script res://tests/test_rates.gd
 
+
 const RatesScript := preload("res://scripts/physics/BetaflightRates.gd")
 const EPS := 0.001
 
